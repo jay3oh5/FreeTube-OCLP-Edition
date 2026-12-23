@@ -1,6 +1,6 @@
-# FreeTube v0.26.0 (OCLP & Legacy GPU Edition)
+# FreeTube v0.26.1 (OCLP & Legacy GPU Edition)
 
-Welcome to the **FreeTube OCLP & Legacy GPU Edition** (`v0.26.0-oclp.1`).
+Welcome to the **FreeTube OCLP & Legacy GPU Edition** (`v0.26.1-oclp.1`).
 
 This release is a community fork of FreeTube specifically tailored for Mac users running macOS on older, unsupported hardware using **OpenCore Legacy Patcher (OCLP)**, as well as any legacy systems that lost GPU hardware acceleration in modern Chromium versions.
 
@@ -19,15 +19,18 @@ On older Intel Macs running modern macOS (Ventura, Sonoma, Sequoia) with OpenCor
 
 ---
 
-## 🚀 Key Improvements in v0.26.0-oclp.1
+## 🚀 What's New in v0.26.1-oclp.1
 
-* **Hardware Acceleration Restored:** Runs on Electron `42.11.18` (Chromium 148.0.7778.280), keeping GPU rendering smooth and CPU temperatures cool on OCLP machines.
-* **macOS 12 Monterey Support Retained:** Upstream v0.26.0 raised minimum requirements to macOS 13; this build continues to run on macOS 12 and above.
-* **Updated YouTube Extractor:** Includes `youtubei.js ^18.3.0` and `googlevideo ^4.1.1` to resolve recent YouTube stream throttling and playback failures.
-* **Shaka Player Upgrade:** Updated to `shaka-player ^5.3.3`, fixing live stream DVR playback and font rendering issues.
-* **SponsorBlock Enhancements:** Added SponsorBlock channel exclusions list and improved segment visibility.
-* **Invidious Fixes:** Updated default instances list, improved instance switching, and fixed playlist size limits.
-* **UI & Stability Polish:** Fixed live chat auto-scrolling, playlist copying, tooltip positioning, and added a player crash recovery button.
+This hotfix release merges upstream **FreeTube v0.26.1-beta** while keeping **Electron pinned to 42.x (Chromium 148 / $\le 151$)** for legacy GPU / OCLP hardware acceleration and macOS 12 Monterey support.
+
+* **PO Token / SABR Fix:** Fixes the token minter sometimes returning an invalid PO token (`Reloading player according to SABR request`) ([FreeTube#10192](https://github.com/FreeTubeApp/FreeTube/pull/10192)).
+* **403 Playback Error Fix:** Stops using the HTML watch page player response, resolving frequent `[BAD_HTTP_STATUS: 403]` playback errors ([FreeTube#10230](https://github.com/FreeTubeApp/FreeTube/pull/10230)).
+* **YouTube Shorts Playback Fix:** Fixes Shorts failing to play when `secondary_info` is partially missing ([FreeTube#10236](https://github.com/FreeTubeApp/FreeTube/pull/10236)). *(Note: In certain cases, some video details such as channel icons and hashtags may be missing; see [FreeTube#10239](https://github.com/FreeTubeApp/FreeTube/issues/10239).)*
+
+### Core OCLP Edition Highlights (retained from v0.26.0-oclp.1)
+
+* **Hardware Acceleration Restored:** Runs on Electron `42.x` (Chromium 148), keeping GPU rendering smooth and CPU temperatures cool on OCLP machines.
+* **macOS 12 Monterey Support Retained:** Upstream v0.26.0+ raised minimum requirements to macOS 13; this build continues to run on macOS 12 and above.
 
 ---
 
@@ -85,7 +88,7 @@ This build provides hardware graphics acceleration for:
 
 ## 📦 Installation on macOS (Intel x86_64)
 
-1. Download [`freetube-0.26.0-oclp-mac-x64.dmg`](https://github.com/jay3oh5/FreeTube-OCLP-Edition/releases/download/v0.26.0-oclp.1/freetube-0.26.0-oclp-mac-x64.dmg).
+1. Download [`freetube-0.26.1-oclp-mac-x64.dmg`](https://github.com/jay3oh5/FreeTube-OCLP-Edition/releases/download/v0.26.1-oclp.1/freetube-0.26.1-oclp-mac-x64.dmg).
 2. Open the `.dmg` file and drag **FreeTube** to your **Applications** folder.
 3. **First launch:**
    * Because this is a custom community build with an ad-hoc signature, macOS Gatekeeper may prompt on first launch.

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.1-oclp.1] - 2026-12-23
+
+### Fixed
+- **Upstream FreeTube v0.26.1 Hotfix Merge:**
+  - Fixed token minter sometimes returning an invalid PO token, causing `Reloading player according to SABR request` errors (`#10192`).
+  - Fixed frequent HTTP 403 errors during playback by no longer using the player response embedded in the HTML watch page (`#10230`).
+  - Fixed YouTube Shorts failing to play when `secondary_info` is partially missing (`#10236`). Note: in certain cases some video information (such as channel icons and hashtags) may be missing; see upstream `#10239`.
+
+### Changed
+- **Version Bump:** Updated FreeTube base version from `0.26.0` to `0.26.1` while keeping `electron` pinned to `^42.5.2` (Chromium 148 / $\le 151$) for legacy GPU / OCLP hardware acceleration.
+
 ## [0.26.0-oclp.1] - 2026-11-02
 
 ### Added

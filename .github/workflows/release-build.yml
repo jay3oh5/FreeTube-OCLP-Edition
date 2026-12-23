@@ -9,7 +9,7 @@ on:
       tag_name:
         description: 'Release Tag Name'
         required: true
-        default: 'v0.26.0-oclp.1'
+        default: 'v0.26.1-oclp.1'
 
 permissions:
   contents: write
@@ -80,7 +80,7 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
           if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
-            TAG="v0.26.0-oclp.1"
+            TAG="v0.26.1-oclp.1"
           fi
           
           echo "Creating or updating GitHub Release for $TAG"
