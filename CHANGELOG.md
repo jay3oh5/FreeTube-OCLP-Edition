@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.1-oclp.2] - 2026-12-25
+
+### Added
+- **Codec Labels in Quality Menu:** Always display the video codec (`H.264`, `VP9`, `AV1`, `VP8`, `HEVC`) next to each resolution in both the Shaka and legacy quality menus (e.g., `1440p · AV1`, `1440p · VP9`, `2160p · H.264`).
+- **Kbps Disambiguation:** Display exact kbps instead of rounded Mbps when multiple encodes share the same resolution and codec.
+
+### Changed
+- **Preserve All Playable Video Codecs:** Set `streaming.dontChooseCodecs` for manual DASH selection and `showVideoCodec: true` so Shaka keeps alternate codecs (including high-resolution H.264/`avc1` when YouTube provides it) selectable in the menu instead of discarding them.
+- **Efficient Default Selection:** Kept smooth/power-efficient decoding preference when picking a default variant, preserving smooth playback on legacy Intel Macs while keeping every codec available manually.
+- **VR Stream Filtering:** Retained both AV1 and H.264 on VR videos (and kept VP9 as a fallback when neither is available) across local DASH, SABR, and Invidious manifests.
+
 ## [0.26.1-oclp.1] - 2026-12-23
 
 ### Fixed

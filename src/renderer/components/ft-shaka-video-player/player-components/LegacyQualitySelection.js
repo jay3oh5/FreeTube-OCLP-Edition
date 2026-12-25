@@ -1,6 +1,8 @@
 import shaka from 'shaka-player'
 
 import { PlayerIcons } from '../../../../constants'
+import { formatVideoQuality } from '../../../helpers/player/videoQuality'
+import { MIME_TYPE_CODECS_REGEX } from '../../../helpers/utils'
 
 export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
   /**
@@ -50,7 +52,8 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       })
 
       const span = document.createElement('span')
-      span.textContent = format.qualityLabel
+      const codecs = format.mimeType?.match(MIME_TYPE_CODECS_REGEX)?.[1]
+      span.textContent = formatVideoQuality(format.qualityLabel, codecs)
       button.appendChild(span)
 
       this.menu.appendChild(button)

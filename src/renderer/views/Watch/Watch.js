@@ -22,6 +22,7 @@ import {
   formatDurationAsTimestamp,
   formatNumber,
   formatSubscriberCount,
+  MIME_TYPE_CODECS_REGEX,
   throttle,
   getLocalesWithFallback,
   showToast
@@ -42,6 +43,7 @@ import {
   youtubeImageUrlToInvidious
 } from '../../helpers/api/invidious'
 import { sortCaptions } from '../../helpers/player/utils'
+import { getVideoCodec } from '../../helpers/player/videoQuality'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { useI18n } from 'vue-i18n'
 
@@ -64,6 +66,24 @@ const MANIFEST_TYPE_HLS = 'application/x-mpegurl'
 const UNAVAILABLE_VIDEO_THUMBNAILS = {
   light: 'https://www.youtube.com/img/desktop/unavailable/unavailable_video.png',
   dark: 'https://www.youtube.com/img/desktop/unavailable/unavailable_video_dark_theme.png'
+}
+
+/**
+ * Electron can reject VP9 VR streams with a missing ProjectionPoseYaw.
+ * Keep both AV1 and H.264 when offered, and retain VP9 as a last resort.
+ * YouTube.js excludes formats for which the callback returns true.
+ * @param {string | null} projection
+ * @param {import('youtubei.js').Misc.Format[]} formats
+ */
+function getVrFormatFilter(projection, formats) {
+  if (!projection) {
+    return
+  }
+
+  const codec = format => getVideoCodec(format.mime_type?.match(MIME_TYPE_CODECS_REGEX)?.[1])
+  if (formats.some(format => ['AV01', 'AVC'].includes(codec(format)))) {
+    return format => codec(format) === 'VP9'
+  }
 }
 
 export default defineComponent({
@@ -1655,6 +1675,7 @@ export default defineComponent({
      */
     createLocalDashManifest: async function (videoInfo, includeThumbnails = false) {
       const xmlData = await videoInfo.toDash({
+        format_filter: getVrFormatFilter(this.vrProjection, videoInfo.streaming_data.adaptive_formats),
         manifest_options: {
           include_thumbnails: includeThumbnails,
         },
@@ -1681,12 +1702,16 @@ export default defineComponent({
         clientInfo
       }
 
+      const adaptiveFormats = videoInfo.streaming_data.adaptive_formats
+      const exclude = getVrFormatFilter(this.vrProjection, adaptiveFormats)
+      const formats = exclude ? adaptiveFormats.filter(format => !exclude(format)) : adaptiveFormats
+
       /** @type {import('../../helpers/player/SabrManifestParser').SabrManifest} */
       const sabrManifest = {
         // Different formats have different durations and
         // use of slightly longer duration in PresentationTimeline causes player to stuck at the end
-        duration: Math.min(...videoInfo.streaming_data.adaptive_formats.map(f => f.approx_duration_ms)) / 1000,
-        formats: videoInfo.streaming_data.adaptive_formats.map((format) => ({
+        duration: Math.min(...formats.map(f => f.approx_duration_ms)) / 1000,
+        formats: formats.map((format) => ({
           itag: format.itag,
           lastModified: format.last_modified_ms,
           mimeType: format.mime_type,
@@ -1760,7 +1785,8 @@ export default defineComponent({
           }
         }
 
-        const manifest = await generateInvidiousDashManifestLocally(formats)
+        const exclude = getVrFormatFilter(this.vrProjection, formats)
+        const manifest = await generateInvidiousDashManifestLocally(exclude ? formats.filter(format => !exclude(format)) : formats)
 
         url = `data:application/dash+xml;charset=UTF-8,${encodeURIComponent(manifest)}`
       } else if (this.proxyVideos) {

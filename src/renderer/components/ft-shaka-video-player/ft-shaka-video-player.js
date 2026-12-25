@@ -21,6 +21,7 @@ import {
   repairInvidiousManifest,
   translateSponsorBlockCategory
 } from '../../helpers/player/utils'
+import { formatVideoQuality, preferEfficientDecoding } from '../../helpers/player/videoQuality'
 import {
   addKeyboardShortcutToActionTitle,
   showToast,
@@ -634,7 +635,10 @@ export default defineComponent({
         streaming: {
           bufferingGoal: 180,
           rebufferingGoal: 0.02,
-          bufferBehind: 300
+          bufferBehind: 300,
+          // Otherwise Shaka discards all but one video codec per resolution
+          // before building the quality menu. Device support is still checked.
+          dontChooseCodecs: format === 'dash' && !useAutoQuality
         },
         manifest: {
           disableVideo: format === 'audio',
@@ -658,9 +662,7 @@ export default defineComponent({
         // https://developer.mozilla.org/en-US/docs/Web/API/MediaCapabilities/decodingInfo
         preferredDecodingAttributes: format === 'dash' ? ['smooth', 'powerEfficient'] : [],
 
-        // Electron doesn't like YouTube's vp9 VR video streams and throws:
-        // "CHUNK_DEMUXER_ERROR_APPEND_FAILED: Projection element is incomplete; ProjectionPoseYaw required."
-        // So use the AV1 and h264 codecs instead which it doesn't reject
+        // Prefer AV1 or H.264 when starting VR playback.
         preferredVideo: typeof props.vrProjection === 'string' ? [{ codec: 'av01' }, { codec: 'avc1' }] : []
       }
     }
@@ -952,7 +954,13 @@ export default defineComponent({
             played: 'var(--primary-color)'
           },
           showAudioCodec: false,
-          showVideoCodec: false,
+          // Keep distinct codecs selectable even when their bitrates match.
+          showVideoCodec: true,
+          // The compiled Shaka UI checks against a zero-arity callback.
+          customTrackLabel: (...args) => {
+            const [label, track, type] = args
+            return type === 'video' && label ? formatVideoQuality(label, track.codecs, track.bandwidth) : label
+          },
           volumeBarColors: {
             level: 'var(--primary-color)'
           },
@@ -1530,18 +1538,20 @@ export default defineComponent({
 
       matches.sort((a, b) => isPortrait ? b.width - a.width : b.height - a.height)
 
-      let chosenVariant
-
-      if (typeof audioBandwidth === 'number') {
-        const width = matches[0].width
-        const height = matches[0].height
-
-        matches = matches.filter(variant => variant.width === width && variant.height === height)
-
-        chosenVariant = findMostSimilarAudioBandwidth(matches, audioBandwidth)
-      } else {
-        chosenVariant = matches[0]
+      if (matches.length === 0) {
+        return
       }
+
+      const { width, height } = matches[0]
+      matches = matches.filter(variant => variant.width === width && variant.height === height)
+      const manifest = sabrManifest ?? player.getManifest()
+      if (manifest) {
+        matches = preferEfficientDecoding(matches, manifest.variants)
+      }
+
+      const chosenVariant = typeof audioBandwidth === 'number'
+        ? findMostSimilarAudioBandwidth(matches, audioBandwidth)
+        : matches[0]
 
       player.selectVariantTrack(chosenVariant)
     }
