@@ -29,4 +29,11 @@ debug/
 # Lefthook
 lefthook-local.yml
 
+# Local agent / scratch files
+AGENTS.md
+CLAUDE.md
+.agents/
+.brain/
+scratch/
+
 locale-errors.json
