@@ -46,8 +46,8 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
 
     /** @private */
     this.legacyFormats_ = sortedLegacyFormats
-    /** @private */
-    this.showAllCodecs_ = false
+    /** @private {Set<string>} */
+    this.expandedGroups_ = new Set()
 
     const trackMetadata = sortedLegacyFormats.map(format => ({
       width: format.width ?? null,
@@ -72,12 +72,14 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       .map((meta, index) => ({
         index,
         normHeight: meta.width && meta.height ? getNormalizedHeight(meta) : (parseInt(meta.qualityLabel, 10) || 0),
+        isPrimary: compactPlan.primaryIndices.has(index) ? 0 : 1,
         codecRank: getCodecSortRank(meta.codecs),
         fps: meta.frameRate || 0,
         bandwidth: meta.bandwidth || 0
       }))
       .sort((a, b) =>
         (b.normHeight - a.normHeight) ||
+        (a.normHeight <= 1080 ? (a.isPrimary - b.isPrimary) : 0) ||
         (a.codecRank - b.codecRank) ||
         (b.fps - a.fps) ||
         (b.bandwidth - a.bandwidth)
@@ -88,11 +90,17 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
     })
 
     sortedLegacyFormats.forEach((format, index) => {
+      const groupKey = compactPlan.groupKeys[index]
+      const group = groupKey ? compactPlan.groups.get(groupKey) : null
+      const isPrimary = compactPlan.primaryIndices.has(index)
+      const isCollapsiblePrimary = Boolean(group && group.childIndices.length > 0 && isPrimary)
+      const isChild = Boolean(group && !isPrimary)
+
       const button = document.createElement('button')
       button.role = 'menuitemradio'
       button.ariaChecked = 'false'
       button.classList.add('legacy-resolution')
-      button.style.order = String(visualOrder.get(index) ?? index)
+      button.classList.toggle('ft-resolution-child', isChild)
 
       const tooltip = buildVideoQualityTooltip(trackMetadata[index])
       if (tooltip) {
@@ -107,23 +115,34 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       span.textContent = fullLabels[index]
       button.appendChild(span)
 
-      this.menu.appendChild(button)
-    })
+      const order = String(visualOrder.get(index) ?? index)
+      if (isCollapsiblePrimary) {
+        const row = document.createElement('div')
+        row.className = 'ft-resolution-row'
+        row.style.order = order
+        row.appendChild(button)
 
-    /** @private {HTMLButtonElement | null} */
-    this.toggleAllButton_ = null
-    if (compactPlan.hiddenCount > 0) {
-      const toggleButton = document.createElement('button')
-      toggleButton.type = 'button'
-      toggleButton.className = 'ft-toggle-all-codecs'
-      this.eventManager.listen(toggleButton, 'click', (event) => {
-        event.stopPropagation()
-        this.showAllCodecs_ = !this.showAllCodecs_
-        this.applyCompactView_()
-      })
-      this.menu.appendChild(toggleButton)
-      this.toggleAllButton_ = toggleButton
-    }
+        const expandBtn = document.createElement('button')
+        expandBtn.type = 'button'
+        expandBtn.className = 'ft-expand-group-btn'
+        expandBtn.dataset.groupKey = groupKey
+        this.eventManager.listen(expandBtn, 'click', (event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (this.expandedGroups_.has(groupKey)) {
+            this.expandedGroups_.delete(groupKey)
+          } else {
+            this.expandedGroups_.add(groupKey)
+          }
+          this.applyCompactView_()
+        })
+        row.appendChild(expandBtn)
+        this.menu.appendChild(row)
+      } else {
+        button.style.order = order
+        this.menu.appendChild(button)
+      }
+    })
 
     // listeners
 
@@ -143,25 +162,33 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
   applyCompactView_() {
     const buttons = this.menu.querySelectorAll('.legacy-resolution')
     buttons.forEach((button, index) => {
+      const groupKey = this.compactPlan_.groupKeys[index]
+      const group = groupKey ? this.compactPlan_.groups.get(groupKey) : null
       const isPrimary = this.compactPlan_.primaryIndices.has(index)
-      const isAlwaysExpanded = this.compactPlan_.alwaysExpandedIndices.has(index)
       const isActive = this.legacyFormats_[index] === this.activeLegacyFormat_
-      button.hidden = !this.showAllCodecs_ && !isPrimary && !isActive
+      if (isActive && groupKey && !isPrimary) {
+        this.expandedGroups_.add(groupKey)
+      }
+      const isExpanded = Boolean(groupKey && this.expandedGroups_.has(groupKey))
+      const isChild = Boolean(group && !isPrimary)
 
+      button.hidden = isChild && !isExpanded
       const span = button.querySelector('span')
       if (span) {
-        span.textContent = (this.showAllCodecs_ || isAlwaysExpanded || (isActive && !isPrimary))
-          ? this.fullLabels_[index]
-          : this.compactPlan_.simpleLabels[index]
+        span.textContent = this.fullLabels_[index]
       }
     })
 
-    if (this.toggleAllButton_) {
-      this.toggleAllButton_.textContent = this.showAllCodecs_
-        ? 'Simple view ▴'
-        : `Show all codecs (${this.compactPlan_.hiddenCount}) ▸`
-      this.toggleAllButton_.setAttribute('aria-expanded', String(this.showAllCodecs_))
-    }
+    this.menu.querySelectorAll('.ft-expand-group-btn').forEach(expandBtn => {
+      const groupKey = expandBtn.dataset.groupKey
+      const group = this.compactPlan_.groups.get(groupKey)
+      const isExpanded = this.expandedGroups_.has(groupKey)
+      expandBtn.textContent = isExpanded ? '▴' : '▾'
+      expandBtn.setAttribute('aria-expanded', String(isExpanded))
+      expandBtn.setAttribute('aria-label', isExpanded ? 'Hide other codecs' : 'Show other codecs')
+      const count = group?.childIndices.length ?? 0
+      expandBtn.title = isExpanded ? 'Hide other codecs' : `Show ${count} more codec option${count === 1 ? '' : 's'}`
+    })
   }
 
   /** @overide */

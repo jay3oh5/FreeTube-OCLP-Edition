@@ -130,6 +130,9 @@ describe('Video quality menu', () => {
     // 1080p picks smooth+efficient H.264 (index 5); 720p picks smooth H.264 over stuttering VP9 (index 7).
     assert.deepEqual([...plan.primaryIndices].sort((a, b) => a - b), [0, 1, 2, 5, 7])
     assert.equal(plan.hiddenCount, 3)
+    assert.deepEqual(plan.groups.get('1080|0|'), { primaryIndex: 5, childIndices: [3, 4] })
+    assert.deepEqual(plan.groups.get('720|0|'), { primaryIndex: 7, childIndices: [6] })
+    assert.equal(plan.groupKeys[0], '')
     assert.equal(plan.simpleLabels[5], '1080p')
     assert.equal(plan.simpleLabels[7], '720p')
   })

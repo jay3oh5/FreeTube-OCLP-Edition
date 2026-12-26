@@ -245,7 +245,8 @@ export default defineComponent({
     let savedDashVideoSelection = null
     /** @type {boolean | null} */
     let savedDashAbrEnabled = null
-    let showAllCodecsInMenu = false
+    /** @type {Set<string>} */
+    const expandedQualityGroups = new Set()
 
     if (store.getters.getEnableSubtitlesByDefault && props.captions.length > 0) {
       restoreCaptionIndex = 0
@@ -328,6 +329,7 @@ export default defineComponent({
     watch(() => props.videoId, () => {
       savedDashVideoSelection = null
       savedDashAbrEnabled = null
+      expandedQualityGroups.clear()
     })
 
     /** @type {import('vue').ComputedRef<boolean>} */
@@ -733,17 +735,22 @@ export default defineComponent({
       const resolutionButton = controlsContainer.querySelector('.shaka-resolution-button')
       const currentSelectionEl = resolutionButton?.querySelector('.shaka-current-selection')
 
-      // Compute deterministic visual order: resolution desc, codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc.
+      // Compute deterministic visual order:
+      // 1. Resolution height desc
+      // 2. For <=1080p groups: primary (recommended/preferred) row directly above its alternate codecs
+      // 3. Codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc
       const sortedIndices = displayedTracks
         .map((track, index) => ({
           index,
           normHeight: track.height && track.width ? getNormalizedHeight(track) : 0,
+          isPrimary: compactPlan.primaryIndices.has(index) ? 0 : 1,
           codecRank: getCodecSortRank(track.codecs),
           fps: track.frameRate || 0,
           bandwidth: track.bandwidth || 0
         }))
         .sort((a, b) =>
           (b.normHeight - a.normHeight) ||
+          (a.normHeight <= 1080 ? (a.isPrimary - b.isPrimary) : 0) ||
           (a.codecRank - b.codecRank) ||
           (b.fps - a.fps) ||
           (b.bandwidth - a.bandwidth)
@@ -753,19 +760,30 @@ export default defineComponent({
         visualOrder.set(entry.index, order)
       })
 
+      // Auto-expand a group if the currently active track is one of its secondary codecs
+      // so the checkmark is always visible.
+      displayedTracks.forEach((track, index) => {
+        const groupKey = compactPlan.groupKeys[index]
+        if (track.active && groupKey && !compactPlan.primaryIndices.has(index)) {
+          expandedQualityGroups.add(groupKey)
+        }
+      })
+
+      // Remove stale wrappers/buttons from any prior enhancement pass on the same menu DOM.
+      menu.querySelectorAll('.ft-toggle-all-codecs').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-expand-group-btn').forEach(el => el.remove())
+
       buttons.forEach((button, index) => {
         const track = displayedTracks[index]
+        const label = fullLabels[index]
+        const groupKey = compactPlan.groupKeys[index]
+        const group = groupKey ? compactPlan.groups.get(groupKey) : null
         const isPrimary = compactPlan.primaryIndices.has(index)
-        const isAlwaysExpanded = compactPlan.alwaysExpandedIndices.has(index)
-        const showRow = showAllCodecsInMenu || isPrimary || track.active
+        const isCollapsiblePrimary = Boolean(group && group.childIndices.length > 0 && isPrimary)
+        const isChild = Boolean(group && !isPrimary)
+        const isGroupExpanded = Boolean(groupKey && expandedQualityGroups.has(groupKey))
 
-        button.hidden = !showRow
-        button.style.order = String(visualOrder.get(index) ?? index)
-
-        const label = (showAllCodecsInMenu || isAlwaysExpanded || (track.active && !isPrimary))
-          ? fullLabels[index]
-          : compactPlan.simpleLabels[index]
-
+        // Always keep the codec visible next to every resolution.
         const span = button.querySelector('span')
         if (span && label) {
           span.textContent = label
@@ -788,28 +806,47 @@ export default defineComponent({
         if (tooltip) {
           button.title = tooltip
         }
-      })
 
-      let toggleButton = menu.querySelector('.ft-toggle-all-codecs')
-      if (compactPlan.hiddenCount > 0) {
-        if (!toggleButton) {
-          toggleButton = document.createElement('button')
-          toggleButton.type = 'button'
-          toggleButton.className = 'ft-toggle-all-codecs'
-          toggleButton.addEventListener('click', (event) => {
+        button.classList.toggle('ft-resolution-child', isChild)
+        const order = String(visualOrder.get(index) ?? index)
+
+        if (isCollapsiblePrimary) {
+          let row = button.parentElement?.classList.contains('ft-resolution-row')
+            ? button.parentElement
+            : null
+          if (!row) {
+            row = document.createElement('div')
+            row.className = 'ft-resolution-row'
+            button.parentNode.insertBefore(row, button)
+            row.appendChild(button)
+          }
+          row.style.order = order
+          row.hidden = false
+          button.hidden = false
+
+          const expandBtn = document.createElement('button')
+          expandBtn.type = 'button'
+          expandBtn.className = 'ft-expand-group-btn'
+          expandBtn.setAttribute('aria-expanded', String(isGroupExpanded))
+          expandBtn.setAttribute('aria-label', isGroupExpanded ? 'Hide other codecs' : 'Show other codecs')
+          expandBtn.title = isGroupExpanded ? 'Hide other codecs' : `Show ${group.childIndices.length} more codec option${group.childIndices.length === 1 ? '' : 's'}`
+          expandBtn.textContent = isGroupExpanded ? '▴' : '▾'
+          expandBtn.addEventListener('click', (event) => {
+            event.preventDefault()
             event.stopPropagation()
-            showAllCodecsInMenu = !showAllCodecsInMenu
+            if (expandedQualityGroups.has(groupKey)) {
+              expandedQualityGroups.delete(groupKey)
+            } else {
+              expandedQualityGroups.add(groupKey)
+            }
             enhanceResolutionMenu()
           })
-          menu.appendChild(toggleButton)
+          row.appendChild(expandBtn)
+        } else {
+          button.style.order = order
+          button.hidden = isChild && !isGroupExpanded
         }
-        toggleButton.textContent = showAllCodecsInMenu
-          ? 'Simple view ▴'
-          : `Show all codecs (${compactPlan.hiddenCount}) ▸`
-        toggleButton.setAttribute('aria-expanded', String(showAllCodecsInMenu))
-      } else if (toggleButton) {
-        toggleButton.remove()
-      }
+      })
     }
 
     /**

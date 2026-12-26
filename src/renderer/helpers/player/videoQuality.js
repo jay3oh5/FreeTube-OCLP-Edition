@@ -375,6 +375,8 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
   /** @type {Map<string, number[]>} */
   const collapsibleGroups = new Map()
   /** @type {string[]} */
+  const groupKeys = displayedTracks.map(() => '')
+  /** @type {string[]} */
   const simpleLabels = displayedTracks.map(() => '')
   const frameRatesOverall = new Set(
     displayedTracks.filter(track => track.frameRate).map(track => Math.round(track.frameRate))
@@ -404,15 +406,20 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
     }
 
     const groupKey = `${normHeight}|${highFps}|${tags.join(' ')}`
+    groupKeys[index] = groupKey
     if (!collapsibleGroups.has(groupKey)) {
       collapsibleGroups.set(groupKey, [])
     }
     collapsibleGroups.get(groupKey).push(index)
   })
 
-  for (const indices of collapsibleGroups.values()) {
+  /** @type {Map<string, { primaryIndex: number, childIndices: number[] }>} */
+  const groups = new Map()
+
+  for (const [groupKey, indices] of collapsibleGroups.entries()) {
     if (indices.length === 1) {
       primaryIndices.add(indices[0])
+      groups.set(groupKey, { primaryIndex: indices[0], childIndices: [] })
       continue
     }
 
@@ -446,6 +453,10 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
     const chosenVariant = ranked[0]
     const winner = candidates.find(item => item.variant === chosenVariant) ?? candidates[0]
     primaryIndices.add(winner.index)
+    groups.set(groupKey, {
+      primaryIndex: winner.index,
+      childIndices: indices.filter(idx => idx !== winner.index)
+    })
   }
 
   let hiddenCount = 0
@@ -458,6 +469,8 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
   return {
     primaryIndices,
     alwaysExpandedIndices,
+    groupKeys,
+    groups,
     hiddenCount,
     simpleLabels
   }
