@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   applyPreferredCodecToLegacy,
   buildCompactMenuPlan,
+  buildDrawerCodecLabels,
   buildVideoQualityLabels,
   buildVideoQualityTooltip,
   captureManualVideoSelection,
@@ -183,6 +184,34 @@ describe('Video quality menu', () => {
       { active: false, roles: [], language: 'und', label: null, height: 1080, width: 1920, bandwidth: 3000000, frameRate: 30, hdr: 'SDR', videoLayout: null, codecs: 'avc1.640028' }
     ]
     assert.equal(getDisplayedVideoTracks(videoTracks, true).length, 3)
+  })
+
+  it('builds concise drawer codec labels and disambiguates duplicate codecs cleanly', () => {
+    assert.deepEqual(
+      buildDrawerCodecLabels([
+        { codecs: 'avc1.640028', frameRate: 30, bandwidth: 3500000 },
+        { codecs: 'vp09.00.40.08', frameRate: 30, bandwidth: 3200000 },
+        { codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 3000000 }
+      ]),
+      ['H.264', 'VP9', 'AV1']
+    )
+
+    assert.deepEqual(
+      buildDrawerCodecLabels([
+        { codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000 },
+        { codecs: 'vp09.00.50.08', frameRate: 24, bandwidth: 5200000 },
+        { codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 5000000 }
+      ]),
+      ['VP9 · 30 FPS', 'VP9 · 24 FPS', 'AV1']
+    )
+
+    assert.deepEqual(
+      buildDrawerCodecLabels([
+        { codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000 },
+        { codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 5200000 }
+      ]),
+      ['VP9 (6.1 Mbps)', 'VP9 (5.2 Mbps)']
+    )
   })
 })
 

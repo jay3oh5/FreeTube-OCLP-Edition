@@ -276,6 +276,64 @@ export function buildVideoQualityLabels(tracks) {
 }
 
 /**
+ * Build concise labels for all codec options inside a single resolution drawer.
+ * Shows just the codec name (e.g. `H.264`, `VP9`, `AV1`) unless two tracks in the
+ * same drawer share a codec, in which case FPS or bitrate is added to tell them apart.
+ * @param {Array<{
+ *   codecs?: string | null,
+ *   frameRate?: number | null,
+ *   bandwidth?: number | null
+ * }>} groupTracks
+ * @returns {string[]}
+ */
+export function buildDrawerCodecLabels(groupTracks) {
+  const items = groupTracks.map(track => {
+    const codecName = getDisplayVideoCodec(track.codecs) || 'Unknown'
+    const roundedFps = track.frameRate ? Math.round(track.frameRate) : 0
+    return { track, codecName, roundedFps }
+  })
+
+  const withFps = items.map(item => {
+    const sameCodec = items.filter(other => other !== item && other.codecName === item.codecName)
+    const fpsDiffers = sameCodec.some(other => other.roundedFps !== item.roundedFps)
+    const label = fpsDiffers && item.roundedFps > 0
+      ? `${item.codecName} · ${item.roundedFps} FPS`
+      : item.codecName
+    return { ...item, label }
+  })
+
+  const labelCounts = new Map()
+  for (const item of withFps) {
+    labelCounts.set(item.label, (labelCounts.get(item.label) ?? 0) + 1)
+  }
+
+  return withFps.map(item => {
+    if ((labelCounts.get(item.label) ?? 0) <= 1 || !item.track.bandwidth) {
+      return item.label
+    }
+
+    const sameLabel = withFps.filter(other => other.label === item.label)
+    const mbps = formatMbps(item.track.bandwidth)
+    const mbpsCollides = sameLabel.some(other =>
+      other !== item && other.track.bandwidth && formatMbps(other.track.bandwidth) === mbps
+    )
+    if (!mbpsCollides) {
+      return `${item.label} (${mbps})`
+    }
+
+    const kbps = Math.round(item.track.bandwidth / 1000)
+    const kbpsCollides = sameLabel.some(other =>
+      other !== item && other.track.bandwidth && Math.round(other.track.bandwidth / 1000) === kbps
+    )
+    if (!kbpsCollides) {
+      return `${item.label} (${kbps} kbps)`
+    }
+
+    return `${item.label} (${Math.round(item.track.bandwidth)} bps)`
+  })
+}
+
+/**
  * Keep Shaka's resolution, frame rate, HDR and layout. Its codec suffix only
  * appears for some duplicates, so normalize it before adding our own.
  * @param {string} label

@@ -24,12 +24,14 @@ import {
 import {
   applyPreferredCodecToLegacy,
   buildCompactMenuPlan,
+  buildDrawerCodecLabels,
   buildVideoQualityLabels,
   buildVideoQualityTooltip,
   captureManualVideoSelection,
   findMatchingVideoVariant,
   formatVideoQuality,
   getCodecSortRank,
+  getDisplayVideoCodec,
   getDisplayedVideoTracks,
   getNormalizedHeight,
   preferEfficientDecoding
@@ -247,8 +249,6 @@ export default defineComponent({
     let savedDashAbrEnabled = null
     /** @type {Set<string>} */
     const expandedQualityGroups = new Set()
-    /** @type {string | null} */
-    let lastAutoExpandedGroupKey = null
 
     if (store.getters.getEnableSubtitlesByDefault && props.captions.length > 0) {
       restoreCaptionIndex = 0
@@ -332,7 +332,6 @@ export default defineComponent({
       savedDashVideoSelection = null
       savedDashAbrEnabled = null
       expandedQualityGroups.clear()
-      lastAutoExpandedGroupKey = null
     })
 
     /** @type {import('vue').ComputedRef<boolean>} */
@@ -751,6 +750,7 @@ export default defineComponent({
       menu.querySelectorAll('.ft-expand-group-btn').forEach(el => el.remove())
       menu.querySelectorAll('.ft-group-divider').forEach(el => el.remove())
       menu.querySelectorAll('.ft-child-codec-tag').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-active-codec-hint').forEach(el => el.remove())
 
       const variants = player.getVariantTracks() || []
       const manifest = sabrManifest ?? player.getManifest()
@@ -766,7 +766,7 @@ export default defineComponent({
 
       // Compute deterministic visual order:
       // 1. Resolution height desc
-      // 2. Within each collapsible group: primary (active or recommended/preferred) row directly above its alternate codecs
+      // 2. Within each collapsible group: primary (active or recommended/preferred) row first
       // 3. Codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc
       const sortedIndices = displayedTracks
         .map((track, index) => ({
@@ -789,75 +789,81 @@ export default defineComponent({
         visualOrder.set(entry.index, order)
       })
 
-      // Auto-expand ONLY whichever resolution group is currently playing whenever it changes,
-      // while still letting the user manually toggle any chevron afterward.
-      const activeIndex = displayedTracks.findIndex(track => track.active)
-      if (activeIndex >= 0) {
-        const activeGroupKey = compactPlan.groupKeys[activeIndex]
-        const activeGroup = activeGroupKey ? compactPlan.groups.get(activeGroupKey) : null
-        const token = `${props.videoId}|${activeGroupKey}`
-        if (lastAutoExpandedGroupKey !== token) {
-          expandedQualityGroups.clear()
-          if (activeGroup && activeGroup.childIndices.length > 0) {
-            expandedQualityGroups.add(activeGroupKey)
-          }
-          lastAutoExpandedGroupKey = token
-        }
-      }
-
+      const checkSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
       const chevronSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
 
-      // Keep Shaka buttons intact inside their own nested drawer per group so clicks stay native.
-      /** @type {Map<string, HTMLDivElement>} */
-      const childDrawers = new Map()
+      const getMatchingVariant = (track) => variants.find(variant =>
+        variant.width === track.width &&
+        variant.height === track.height &&
+        variant.videoCodec === track.codecs &&
+        variant.frameRate === track.frameRate &&
+        (variant.videoBandwidth || variant.bandwidth) === track.bandwidth
+      )
+
+      // Precompute concise codec labels for every group drawer (including the active track).
+      /** @type {Map<string, Map<number, string>>} */
+      const groupCodecLabels = new Map()
       for (const [groupKey, group] of compactPlan.groups.entries()) {
-        if (group.childIndices.length === 0) {
-          continue
-        }
-        const drawer = document.createElement('div')
-        drawer.className = 'ft-resolution-drawer'
-        drawer.dataset.groupKey = groupKey
-        drawer.hidden = !expandedQualityGroups.has(groupKey)
-        childDrawers.set(groupKey, drawer)
+        const allIndices = [group.primaryIndex, ...group.childIndices]
+        const labels = buildDrawerCodecLabels(allIndices.map(idx => displayedTracks[idx]))
+        const labelMap = new Map()
+        allIndices.forEach((idx, pos) => {
+          labelMap.set(idx, labels[pos])
+        })
+        groupCodecLabels.set(groupKey, labelMap)
       }
 
       buttons.forEach((button, index) => {
         const track = displayedTracks[index]
-        const label = fullLabels[index]
+        const fullLabel = fullLabels[index]
+        const simpleLabel = compactPlan.simpleLabels[index]
         const groupKey = compactPlan.groupKeys[index]
         const group = groupKey ? compactPlan.groups.get(groupKey) : null
         const isPrimary = compactPlan.primaryIndices.has(index)
         const isCollapsiblePrimary = Boolean(group && group.childIndices.length > 0 && isPrimary)
-        const isChild = Boolean(group && !isPrimary)
         const isGroupExpanded = Boolean(groupKey && expandedQualityGroups.has(groupKey))
 
-        // Always keep the codec visible next to every resolution.
+        // Main rows show only the clean resolution + red badge; the playing row
+        // adds its codec in a smaller, faded gray label next to the badge.
         const span = button.querySelector('span')
-        if (span && label) {
-          span.textContent = label
+        if (span && simpleLabel) {
+          span.textContent = simpleLabel
           if (span.classList.contains('shaka-chosen-item')) {
-            if (currentSelectionEl) {
-              currentSelectionEl.textContent = label
+            if (currentSelectionEl && fullLabel) {
+              currentSelectionEl.textContent = fullLabel
             }
-            resolutionButton?.setAttribute('shaka-status', label)
+            if (fullLabel) {
+              resolutionButton?.setAttribute('shaka-status', fullLabel)
+            }
           }
         }
 
-        const matchingVariant = variants.find(variant =>
-          variant.width === track.width &&
-          variant.height === track.height &&
-          variant.videoCodec === track.codecs &&
-          variant.frameRate === track.frameRate &&
-          (variant.videoBandwidth || variant.bandwidth) === track.bandwidth
-        )
-        const tooltip = buildVideoQualityTooltip(track, matchingVariant?.originalVideoId)
+        if (track.active) {
+          const hintText = groupCodecLabels.get(groupKey)?.get(index) || getDisplayVideoCodec(track.codecs)
+          if (hintText && hintText !== 'Unknown') {
+            const codecHint = document.createElement('span')
+            codecHint.className = 'ft-active-codec-hint'
+            codecHint.textContent = hintText
+            button.appendChild(codecHint)
+          }
+        }
+
+        const tooltip = buildVideoQualityTooltip(track, getMatchingVariant(track)?.originalVideoId)
         if (tooltip) {
           button.title = tooltip
         }
 
-        button.classList.toggle('ft-resolution-child', isChild)
+        button.classList.remove('ft-resolution-child')
         const baseOrder = (visualOrder.get(index) ?? index) * 2
         const order = String(baseOrder)
+
+        if (!isPrimary) {
+          // Keep non-primary Shaka buttons directly in the menu root (hidden) so
+          // native click listeners stay intact and button order can never scramble.
+          button.hidden = true
+          button.style.order = order
+          return
+        }
 
         if (isCollapsiblePrimary) {
           const row = document.createElement('div')
@@ -878,8 +884,9 @@ export default defineComponent({
           expandBtn.type = 'button'
           expandBtn.className = 'ft-expand-group-btn'
           expandBtn.setAttribute('aria-expanded', String(isGroupExpanded))
-          expandBtn.setAttribute('aria-label', isGroupExpanded ? 'Hide other codecs' : 'Show other codecs')
-          expandBtn.title = isGroupExpanded ? 'Hide other codecs' : `Show ${group.childIndices.length} more codec option${group.childIndices.length === 1 ? '' : 's'}`
+          expandBtn.setAttribute('aria-label', isGroupExpanded ? 'Hide codecs' : 'Show codecs')
+          const totalCodecs = group.childIndices.length + 1
+          expandBtn.title = isGroupExpanded ? 'Hide codecs' : `Show all ${totalCodecs} codec options`
           expandBtn.innerHTML = chevronSvg
           expandBtn.addEventListener('click', (event) => {
             event.preventDefault()
@@ -893,28 +900,69 @@ export default defineComponent({
           })
           row.appendChild(expandBtn)
 
-          const drawer = childDrawers.get(groupKey)
-          if (drawer) {
-            drawer.style.order = String(baseOrder + 1)
-            menu.insertBefore(drawer, row.nextSibling)
-          }
-        } else if (isChild) {
-          const codecShort = track.codecs?.split('.', 1)[0]?.toLowerCase()
-          if (codecShort) {
-            const tag = document.createElement('span')
-            tag.className = 'ft-child-codec-tag'
-            tag.textContent = codecShort
-            button.appendChild(tag)
-          }
-          const drawer = childDrawers.get(groupKey)
-          if (drawer) {
-            button.hidden = false
-            button.style.order = order
-            drawer.appendChild(button)
-          } else {
-            button.style.order = order
-            button.hidden = !isGroupExpanded
-          }
+          // Drawer shows ALL codecs for this resolution (including the playing one, highlighted).
+          const drawer = document.createElement('div')
+          drawer.className = 'ft-resolution-drawer'
+          drawer.dataset.groupKey = groupKey
+          drawer.hidden = !isGroupExpanded
+          drawer.style.order = String(baseOrder + 1)
+
+          const allGroupIndices = [group.primaryIndex, ...group.childIndices].sort((a, b) => {
+            const trackA = displayedTracks[a]
+            const trackB = displayedTracks[b]
+            return (getCodecSortRank(trackA.codecs) - getCodecSortRank(trackB.codecs)) ||
+              ((trackB.frameRate || 0) - (trackA.frameRate || 0)) ||
+              ((trackB.bandwidth || 0) - (trackA.bandwidth || 0))
+          })
+
+          const labelMap = groupCodecLabels.get(groupKey)
+          allGroupIndices.forEach(optionIdx => {
+            const optionTrack = displayedTracks[optionIdx]
+            const targetButton = buttons[optionIdx]
+            const isSelected = Boolean(optionTrack.active)
+
+            const optionBtn = document.createElement('button')
+            optionBtn.type = 'button'
+            optionBtn.role = 'menuitemradio'
+            optionBtn.ariaChecked = String(isSelected)
+            optionBtn.className = 'ft-drawer-option' + (isSelected ? ' ft-drawer-option-active' : '')
+
+            const optionTooltip = buildVideoQualityTooltip(optionTrack, getMatchingVariant(optionTrack)?.originalVideoId)
+            if (optionTooltip) {
+              optionBtn.title = optionTooltip
+            }
+
+            const checkEl = document.createElement('span')
+            checkEl.className = 'ft-drawer-check'
+            if (isSelected) {
+              checkEl.innerHTML = checkSvg
+            }
+            optionBtn.appendChild(checkEl)
+
+            const textEl = document.createElement('span')
+            textEl.textContent = labelMap?.get(optionIdx) || getDisplayVideoCodec(optionTrack.codecs) || 'Unknown'
+            optionBtn.appendChild(textEl)
+
+            const codecShort = optionTrack.codecs?.split('.', 1)[0]?.toLowerCase()
+            if (codecShort) {
+              const tag = document.createElement('span')
+              tag.className = 'ft-child-codec-tag'
+              tag.textContent = codecShort
+              optionBtn.appendChild(tag)
+            }
+
+            optionBtn.addEventListener('click', (event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              if (!isSelected) {
+                targetButton.click()
+              }
+            })
+
+            drawer.appendChild(optionBtn)
+          })
+
+          menu.insertBefore(drawer, row.nextSibling)
         } else {
           button.style.order = order
           button.hidden = false

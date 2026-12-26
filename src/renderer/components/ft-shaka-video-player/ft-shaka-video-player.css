@@ -61,7 +61,7 @@
 }
 
 :deep(.ft-resolution-row.ft-group-open > .ft-expand-group-btn) {
-  background-color: rgb(255 255 255 / 4%);
+  background-color: rgb(255 255 255 / 5%);
   color: #fff;
 }
 
@@ -74,6 +74,15 @@
   color: #fff;
 }
 
+/* Subtle secondary codec label shown only on the currently playing resolution row. */
+:deep(.ft-active-codec-hint) {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: rgb(255 255 255 / 48%);
+  letter-spacing: 0.01em;
+}
+
 /* Recessed darker drawer so expanded options never look like hovered rows. */
 :deep(.ft-resolution-drawer) {
   display: flex;
@@ -81,7 +90,7 @@
   inline-size: 100%;
   flex-shrink: 0;
   position: relative;
-  background-color: rgb(0 0 0 / 36%);
+  background-color: rgb(0 0 0 / 40%);
   border-block-start: 1px solid rgb(255 255 255 / 6%);
   border-block-end: 1px solid rgb(255 255 255 / 8%);
   padding-block: 4px;
@@ -90,32 +99,62 @@
 :deep(.ft-resolution-drawer::before) {
   content: '';
   position: absolute;
-  inset-inline-start: 18px;
+  inset-inline-start: 17px;
   inset-block: 6px;
   inline-size: 2px;
   border-radius: 2px;
-  background-color: rgb(255 69 58 / 55%);
+  background-color: rgb(255 69 58 / 58%);
   pointer-events: none;
 }
 
-:deep(.ft-resolution-child) {
-  background: transparent !important;
+:deep(.ft-drawer-option) {
+  inline-size: 100%;
+  min-block-size: 0 !important;
+  border: 0 !important;
   border-radius: 0 !important;
-  padding-inline: 30px 14px !important;
-  font-size: 0.93em;
-  color: rgb(255 255 255 / 88%);
+  background: transparent !important;
+  color: rgb(255 255 255 / 82%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 7px !important;
+  padding-inline: 28px 14px !important;
+  font-size: 13px !important;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-:deep(.ft-resolution-child:hover) {
-  background-color: rgb(255 255 255 / 9%) !important;
+:deep(.ft-drawer-option:hover) {
+  background-color: rgb(255 255 255 / 8%) !important;
   color: #fff;
+}
+
+:deep(.ft-drawer-option.ft-drawer-option-active) {
+  background-color: rgb(255 69 58 / 15%) !important;
+  color: #fff;
+  font-weight: 500;
+}
+
+:deep(.ft-drawer-check) {
+  inline-size: 14px;
+  flex: 0 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ff6961;
 }
 
 :deep(.ft-child-codec-tag) {
   margin-inline-start: auto;
-  font-size: 11px;
-  color: rgb(255 255 255 / 48%);
+  font-size: 10.5px;
+  color: rgb(255 255 255 / 44%);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:deep(.ft-drawer-option.ft-drawer-option-active > .ft-child-codec-tag) {
+  color: rgb(255 255 255 / 72%);
 }
 
 :deep(.ft-resolution-drawer[hidden]),
