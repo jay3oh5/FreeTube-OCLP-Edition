@@ -416,6 +416,17 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
       continue
     }
 
+    // Keep the currently playing track as the main cover row for its resolution.
+    const activeIndex = indices.find(idx => displayedTracks[idx]?.active)
+    if (activeIndex !== undefined) {
+      primaryIndices.add(activeIndex)
+      groups.set(groupKey, {
+        primaryIndex: activeIndex,
+        childIndices: indices.filter(idx => idx !== activeIndex)
+      })
+      continue
+    }
+
     // Map each displayed track index to matching variant track(s) for scoring.
     const candidates = indices.map(index => {
       const track = displayedTracks[index]

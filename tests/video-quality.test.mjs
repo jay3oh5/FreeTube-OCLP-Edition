@@ -139,6 +139,34 @@ describe('Video quality menu', () => {
     assert.equal(plan.simpleLabels[7], '720p')
   })
 
+  it('always promotes the currently playing track as the cover row of its resolution group', () => {
+    const displayedTracks = [
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6000000, active: false },
+      { width: 2560, height: 1440, codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 5500000, active: true },
+      { width: 1920, height: 1080, codecs: 'avc1.640028', frameRate: 30, bandwidth: 3500000, active: false },
+      { width: 1920, height: 1080, codecs: 'vp09.00.40.08', frameRate: 30, bandwidth: 3200000, active: false }
+    ]
+    const allVariants = displayedTracks.map((track, idx) => ({
+      id: idx + 1,
+      width: track.width,
+      height: track.height,
+      videoCodec: track.codecs,
+      frameRate: track.frameRate,
+      videoBandwidth: track.bandwidth
+    }))
+    // Even though VP9 is rated smooth + powerEfficient and AV1 is not, active AV1 stays on top.
+    const manifestVariants = [
+      { id: 1, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 2, decodingInfos: [{ smooth: true, powerEfficient: false }] },
+      { id: 3, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 4, decodingInfos: [{ smooth: true, powerEfficient: true }] }
+    ]
+
+    const plan = buildCompactMenuPlan(displayedTracks, manifestVariants, 'VP9', allVariants)
+    assert.deepEqual(plan.groups.get('1440|0|'), { primaryIndex: 1, childIndices: [0] })
+    assert.deepEqual(plan.groups.get('1080|0|'), { primaryIndex: 3, childIndices: [2] })
+  })
+
   it('orders codecs deterministically as H.264 -> VP9 -> AV1 -> HEVC -> VP8', () => {
     assert.deepEqual(
       ['vp8', 'hev1.1.6.L150', 'av01.0.12M.08', 'vp09.00.50.08', 'avc1.640032'].sort(

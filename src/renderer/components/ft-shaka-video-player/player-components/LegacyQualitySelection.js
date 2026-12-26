@@ -102,6 +102,9 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       childDrawers.set(groupKey, drawer)
     }
 
+    /** @private {HTMLButtonElement[]} */
+    this.formatButtons_ = []
+
     sortedLegacyFormats.forEach((format, index) => {
       const groupKey = compactPlan.groupKeys[index]
       const group = groupKey ? compactPlan.groups.get(groupKey) : null
@@ -114,6 +117,7 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       button.ariaChecked = 'false'
       button.classList.add('legacy-resolution')
       button.classList.toggle('ft-resolution-child', isChild)
+      this.formatButtons_[index] = button
 
       const tooltip = buildVideoQualityTooltip(trackMetadata[index])
       if (tooltip) {
@@ -206,8 +210,11 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       const activeKey = this.compactPlan_.groupKeys[activeIndex]
       const activeGroup = activeKey ? this.compactPlan_.groups.get(activeKey) : null
       const token = activeKey || ''
-      if (activeGroup && activeGroup.childIndices.length > 0 && this.lastAutoExpandedGroupKey_ !== token) {
-        this.expandedGroups_.add(activeKey)
+      if (this.lastAutoExpandedGroupKey_ !== token) {
+        this.expandedGroups_.clear()
+        if (activeGroup && activeGroup.childIndices.length > 0) {
+          this.expandedGroups_.add(activeKey)
+        }
         this.lastAutoExpandedGroupKey_ = token
       }
     }
@@ -265,7 +272,7 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
 
     this.applyCompactView_()
 
-    const button = this.menu.querySelectorAll('.legacy-resolution')[index]
+    const button = this.formatButtons_[index]
     const span = button.querySelector('span')
 
     button.ariaChecked = 'true'

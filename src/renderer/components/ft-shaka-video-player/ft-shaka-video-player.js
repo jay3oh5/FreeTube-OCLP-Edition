@@ -716,15 +716,41 @@ export default defineComponent({
         return
       }
 
-      const buttons = menu.querySelectorAll('.explicit-resolution')
-      if (buttons.length === 0) {
+      const rawButtons = Array.from(menu.querySelectorAll('.explicit-resolution'))
+      if (rawButtons.length === 0) {
         return
       }
 
       const displayedTracks = getDisplayedVideoTracks(player.getVideoTracks() || [], true)
-      if (displayedTracks.length !== buttons.length) {
+      if (displayedTracks.length !== rawButtons.length) {
         return
       }
+
+      // Preserve the original Shaka button-to-track index mapping across re-renders
+      // so moving buttons into rows/drawers never scrambles their order.
+      const hasStampedIndices = rawButtons.every(btn => btn.dataset.ftTrackIndex != null)
+      if (!hasStampedIndices) {
+        rawButtons.forEach((btn, idx) => {
+          btn.dataset.ftTrackIndex = String(idx)
+        })
+      }
+      const buttons = hasStampedIndices
+        ? rawButtons.sort((a, b) => Number(a.dataset.ftTrackIndex) - Number(b.dataset.ftTrackIndex))
+        : rawButtons
+
+      // Unwrap every Shaka button back to the menu root before rebuilding layout
+      // so drawers can never nest inside old drawers on expand/collapse clicks.
+      buttons.forEach(button => {
+        if (button.parentElement !== menu) {
+          menu.appendChild(button)
+        }
+      })
+      menu.querySelectorAll('.ft-resolution-row').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-resolution-drawer').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-toggle-all-codecs').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-expand-group-btn').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-group-divider').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-child-codec-tag').forEach(el => el.remove())
 
       const variants = player.getVariantTracks() || []
       const manifest = sabrManifest ?? player.getManifest()
@@ -740,7 +766,7 @@ export default defineComponent({
 
       // Compute deterministic visual order:
       // 1. Resolution height desc
-      // 2. Within each collapsible group: primary (recommended/preferred) row directly above its alternate codecs
+      // 2. Within each collapsible group: primary (active or recommended/preferred) row directly above its alternate codecs
       // 3. Codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc
       const sortedIndices = displayedTracks
         .map((track, index) => ({
@@ -763,24 +789,21 @@ export default defineComponent({
         visualOrder.set(entry.index, order)
       })
 
-      // Auto-expand whichever resolution group is currently playing whenever it changes,
-      // while still letting the user collapse it manually via the chevron.
+      // Auto-expand ONLY whichever resolution group is currently playing whenever it changes,
+      // while still letting the user manually toggle any chevron afterward.
       const activeIndex = displayedTracks.findIndex(track => track.active)
       if (activeIndex >= 0) {
         const activeGroupKey = compactPlan.groupKeys[activeIndex]
         const activeGroup = activeGroupKey ? compactPlan.groups.get(activeGroupKey) : null
         const token = `${props.videoId}|${activeGroupKey}`
-        if (activeGroup && activeGroup.childIndices.length > 0 && lastAutoExpandedGroupKey !== token) {
-          expandedQualityGroups.add(activeGroupKey)
+        if (lastAutoExpandedGroupKey !== token) {
+          expandedQualityGroups.clear()
+          if (activeGroup && activeGroup.childIndices.length > 0) {
+            expandedQualityGroups.add(activeGroupKey)
+          }
           lastAutoExpandedGroupKey = token
         }
       }
-
-      // Remove stale toggles/drawers from any prior enhancement pass on the same menu DOM.
-      menu.querySelectorAll('.ft-toggle-all-codecs').forEach(el => el.remove())
-      menu.querySelectorAll('.ft-expand-group-btn').forEach(el => el.remove())
-      menu.querySelectorAll('.ft-group-divider').forEach(el => el.remove())
-      menu.querySelectorAll('.ft-child-codec-tag').forEach(el => el.remove())
 
       const chevronSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
 
@@ -833,22 +856,18 @@ export default defineComponent({
         }
 
         button.classList.toggle('ft-resolution-child', isChild)
-        const order = String(visualOrder.get(index) ?? index)
+        const baseOrder = (visualOrder.get(index) ?? index) * 2
+        const order = String(baseOrder)
 
         if (isCollapsiblePrimary) {
-          let row = button.parentElement?.classList.contains('ft-resolution-row')
-            ? button.parentElement
-            : null
-          if (!row) {
-            row = document.createElement('div')
-            row.className = 'ft-resolution-row'
-            button.parentNode.insertBefore(row, button)
-            row.appendChild(button)
-          }
+          const row = document.createElement('div')
+          row.className = 'ft-resolution-row'
           row.classList.toggle('ft-group-open', isGroupExpanded)
           row.style.order = order
           row.hidden = false
           button.hidden = false
+          menu.insertBefore(row, button)
+          row.appendChild(button)
 
           const divider = document.createElement('span')
           divider.className = 'ft-group-divider'
@@ -876,8 +895,8 @@ export default defineComponent({
 
           const drawer = childDrawers.get(groupKey)
           if (drawer) {
-            drawer.style.order = String((visualOrder.get(index) ?? index) + 1)
-            row.parentNode.insertBefore(drawer, row.nextSibling)
+            drawer.style.order = String(baseOrder + 1)
+            menu.insertBefore(drawer, row.nextSibling)
           }
         } else if (isChild) {
           const codecShort = track.codecs?.split('.', 1)[0]?.toLowerCase()
@@ -899,13 +918,6 @@ export default defineComponent({
         } else {
           button.style.order = order
           button.hidden = false
-        }
-      })
-
-      // Clean up any empty drawers from previous passes.
-      menu.querySelectorAll('.ft-resolution-drawer').forEach(drawer => {
-        if (drawer.childElementCount === 0) {
-          drawer.remove()
         }
       })
     }
