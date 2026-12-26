@@ -1,7 +1,13 @@
 import shaka from 'shaka-player'
 
 import { PlayerIcons } from '../../../../constants'
-import { buildVideoQualityLabels, buildVideoQualityTooltip } from '../../../helpers/player/videoQuality'
+import {
+  buildCompactMenuPlan,
+  buildVideoQualityLabels,
+  buildVideoQualityTooltip,
+  getCodecSortRank,
+  getNormalizedHeight
+} from '../../../helpers/player/videoQuality'
 import { MIME_TYPE_CODECS_REGEX } from '../../../helpers/utils'
 
 export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
@@ -40,6 +46,8 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
 
     /** @private */
     this.legacyFormats_ = sortedLegacyFormats
+    /** @private */
+    this.showAllCodecs_ = false
 
     const trackMetadata = sortedLegacyFormats.map(format => ({
       width: format.width ?? null,
@@ -48,15 +56,43 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       frameRate: format.fps ?? null,
       bandwidth: format.bitrate ?? null,
       qualityLabel: format.qualityLabel ?? null,
-      itag: format.itag ?? null
+      itag: format.itag ?? null,
+      active: format === activeLegacyFormat
     }))
-    const labels = buildVideoQualityLabels(trackMetadata)
+    const fullLabels = buildVideoQualityLabels(trackMetadata)
+    const compactPlan = buildCompactMenuPlan(trackMetadata)
+    /** @private */
+    this.trackMetadata_ = trackMetadata
+    /** @private */
+    this.fullLabels_ = fullLabels
+    /** @private */
+    this.compactPlan_ = compactPlan
+
+    const sortedOrder = trackMetadata
+      .map((meta, index) => ({
+        index,
+        normHeight: meta.width && meta.height ? getNormalizedHeight(meta) : (parseInt(meta.qualityLabel, 10) || 0),
+        codecRank: getCodecSortRank(meta.codecs),
+        fps: meta.frameRate || 0,
+        bandwidth: meta.bandwidth || 0
+      }))
+      .sort((a, b) =>
+        (b.normHeight - a.normHeight) ||
+        (a.codecRank - b.codecRank) ||
+        (b.fps - a.fps) ||
+        (b.bandwidth - a.bandwidth)
+      )
+    const visualOrder = new Map()
+    sortedOrder.forEach((entry, order) => {
+      visualOrder.set(entry.index, order)
+    })
 
     sortedLegacyFormats.forEach((format, index) => {
       const button = document.createElement('button')
       button.role = 'menuitemradio'
       button.ariaChecked = 'false'
       button.classList.add('legacy-resolution')
+      button.style.order = String(visualOrder.get(index) ?? index)
 
       const tooltip = buildVideoQualityTooltip(trackMetadata[index])
       if (tooltip) {
@@ -68,11 +104,26 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       })
 
       const span = document.createElement('span')
-      span.textContent = labels[index]
+      span.textContent = fullLabels[index]
       button.appendChild(span)
 
       this.menu.appendChild(button)
     })
+
+    /** @private {HTMLButtonElement | null} */
+    this.toggleAllButton_ = null
+    if (compactPlan.hiddenCount > 0) {
+      const toggleButton = document.createElement('button')
+      toggleButton.type = 'button'
+      toggleButton.className = 'ft-toggle-all-codecs'
+      this.eventManager.listen(toggleButton, 'click', (event) => {
+        event.stopPropagation()
+        this.showAllCodecs_ = !this.showAllCodecs_
+        this.applyCompactView_()
+      })
+      this.menu.appendChild(toggleButton)
+      this.toggleAllButton_ = toggleButton
+    }
 
     // listeners
 
@@ -86,6 +137,31 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
     })
 
     this.updateResolutionSelection_()
+  }
+
+  /** @private */
+  applyCompactView_() {
+    const buttons = this.menu.querySelectorAll('.legacy-resolution')
+    buttons.forEach((button, index) => {
+      const isPrimary = this.compactPlan_.primaryIndices.has(index)
+      const isAlwaysExpanded = this.compactPlan_.alwaysExpandedIndices.has(index)
+      const isActive = this.legacyFormats_[index] === this.activeLegacyFormat_
+      button.hidden = !this.showAllCodecs_ && !isPrimary && !isActive
+
+      const span = button.querySelector('span')
+      if (span) {
+        span.textContent = (this.showAllCodecs_ || isAlwaysExpanded || (isActive && !isPrimary))
+          ? this.fullLabels_[index]
+          : this.compactPlan_.simpleLabels[index]
+      }
+    })
+
+    if (this.toggleAllButton_) {
+      this.toggleAllButton_.textContent = this.showAllCodecs_
+        ? 'Simple view ▴'
+        : `Show all codecs (${this.compactPlan_.hiddenCount}) ▸`
+      this.toggleAllButton_.setAttribute('aria-expanded', String(this.showAllCodecs_))
+    }
   }
 
   /** @overide */
@@ -117,6 +193,8 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
     // current selection
 
     const index = this.legacyFormats_.indexOf(this.activeLegacyFormat_)
+
+    this.applyCompactView_()
 
     const button = this.menu.querySelectorAll('.legacy-resolution')[index]
     const span = button.querySelector('span')

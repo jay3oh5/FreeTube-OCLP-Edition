@@ -103,6 +103,7 @@
         @change="updateDefaultQuality"
       />
       <FtSelect
+        class="preferredCodecSelect"
         :placeholder="t('Settings.Player Settings.Preferred Video Codec.Preferred Video Codec')"
         :value="preferredVideoCodec"
         :select-names="codecNames"

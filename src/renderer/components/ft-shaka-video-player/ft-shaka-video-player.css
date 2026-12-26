@@ -3,6 +3,31 @@
   display: none !important;
 }
 
+:deep(.shaka-resolutions:not(.shaka-hidden)),
+:deep(.legacy-qualities:not(.shaka-hidden)) {
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(65vh, calc(100% - 80px));
+  overflow-y: auto;
+}
+
+:deep(.shaka-resolutions > .shaka-back-to-overflow-button),
+:deep(.legacy-qualities > .shaka-back-to-overflow-button) {
+  order: -1;
+}
+
+:deep(.ft-toggle-all-codecs) {
+  order: 999999;
+  border-block-start: 1px solid rgb(255 255 255 / 15%);
+  font-size: 0.9em;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+:deep(.ft-toggle-all-codecs:hover) {
+  opacity: 1;
+}
+
 /* stylelint-disable liberty/use-logical-spec */
 .ftVideoPlayer {
   display: flex;

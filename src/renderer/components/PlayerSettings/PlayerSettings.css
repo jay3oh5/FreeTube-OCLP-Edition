@@ -18,3 +18,13 @@
   flex-grow: 1;
   margin-block-start: 10px;
 }
+
+.preferredCodecSelect {
+  inline-size: 230px;
+}
+
+@media only screen and (width <= 800px) {
+  .preferredCodecSelect {
+    inline-size: 100%;
+  }
+}

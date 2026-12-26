@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   applyPreferredCodecToLegacy,
+  buildCompactMenuPlan,
   buildVideoQualityLabels,
   buildVideoQualityTooltip,
   captureManualVideoSelection,
   findMatchingVideoVariant,
   formatVideoQuality,
+  getCodecSortRank,
   getDisplayedVideoTracks,
-  getVideoCodec,
   preferEfficientDecoding
 } from '../src/renderer/helpers/player/videoQuality.js'
 
@@ -38,7 +39,6 @@ describe('Video quality menu', () => {
     assert.equal(formatVideoQuality('360p', undefined), '360p')
     assert.equal(formatVideoQuality('360p', null), '360p')
     assert.equal(formatVideoQuality('', 'avc1.4d401f'), '')
-    assert.equal(getVideoCodec('vp9.2'), 'VP9')
   })
 
   it('distinguishes duplicate resolution and codec tracks by frame rate or bitrate', () => {
@@ -86,7 +86,7 @@ describe('Video quality menu', () => {
   it('builds technical hover tooltips and strips SABR suffixes from format IDs', () => {
     const tooltip = buildVideoQualityTooltip(
       { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000, hdr: 'PQ' },
-      '271;1700000000'
+      '271-1797943174192362-'
     )
     assert.equal(tooltip, [
       'Resolution: 2560 × 1440',
@@ -96,6 +96,51 @@ describe('Video quality menu', () => {
       'HDR: PQ',
       'Format ID: 271'
     ].join('\n'))
+  })
+
+  it('keeps >1080p uncollapsed and collapses <=1080p to one best row per tier', () => {
+    const displayedTracks = [
+      { width: 3840, height: 2160, codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 12000000 },
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6000000 },
+      { width: 2560, height: 1440, codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 5500000 },
+      { width: 1920, height: 1080, codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 3000000 },
+      { width: 1920, height: 1080, codecs: 'vp09.00.40.08', frameRate: 30, bandwidth: 3200000 },
+      { width: 1920, height: 1080, codecs: 'avc1.640028', frameRate: 30, bandwidth: 3500000 },
+      { width: 1280, height: 720, codecs: 'vp09.00.31.08', frameRate: 30, bandwidth: 1800000 },
+      { width: 1280, height: 720, codecs: 'avc1.64001f', frameRate: 30, bandwidth: 2000000 }
+    ]
+    const allVariants = displayedTracks.map((track, idx) => ({
+      id: idx + 1,
+      width: track.width,
+      height: track.height,
+      videoCodec: track.codecs,
+      frameRate: track.frameRate,
+      videoBandwidth: track.bandwidth
+    }))
+    const manifestVariants = [
+      { id: 4, decodingInfos: [{ smooth: true, powerEfficient: false }] },
+      { id: 5, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 6, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 7, decodingInfos: [{ smooth: false, powerEfficient: true }] },
+      { id: 8, decodingInfos: [{ smooth: true, powerEfficient: false }] }
+    ]
+
+    const plan = buildCompactMenuPlan(displayedTracks, manifestVariants, 'AVC', allVariants)
+    assert.deepEqual([...plan.alwaysExpandedIndices], [0, 1, 2])
+    // 1080p picks smooth+efficient H.264 (index 5); 720p picks smooth H.264 over stuttering VP9 (index 7).
+    assert.deepEqual([...plan.primaryIndices].sort((a, b) => a - b), [0, 1, 2, 5, 7])
+    assert.equal(plan.hiddenCount, 3)
+    assert.equal(plan.simpleLabels[5], '1080p')
+    assert.equal(plan.simpleLabels[7], '720p')
+  })
+
+  it('orders codecs deterministically as H.264 -> VP9 -> AV1 -> HEVC -> VP8', () => {
+    assert.deepEqual(
+      ['vp8', 'hev1.1.6.L150', 'av01.0.12M.08', 'vp09.00.50.08', 'avc1.640032'].sort(
+        (a, b) => getCodecSortRank(a) - getCodecSortRank(b)
+      ),
+      ['avc1.640032', 'vp09.00.50.08', 'av01.0.12M.08', 'hev1.1.6.L150', 'vp8']
+    )
   })
 
   it('keeps alternate codecs in displayed track list when showVideoCodec is enabled', () => {

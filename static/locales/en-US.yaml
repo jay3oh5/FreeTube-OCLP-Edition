@@ -487,7 +487,7 @@ Settings:
       8k: 8k
     Preferred Video Codec:
       Preferred Video Codec: Preferred Video Codec
-      Automatic: Automatic (Recommended)
+      Automatic: Auto (Recommended)
       H264: H.264
       VP9: VP9
       AV1: AV1

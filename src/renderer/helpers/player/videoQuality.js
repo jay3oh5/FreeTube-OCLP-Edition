@@ -53,11 +53,29 @@ function formatMbps(bandwidth) {
   return `${Math.floor(bandwidth / 1e3)} Kbps`
 }
 
+const CODEC_SORT_RANK = {
+  AVC: 0,
+  VP9: 1,
+  AV01: 2,
+  HEVC: 3,
+  VP8: 4
+}
+
+/**
+ * Deterministic display sort rank for codecs at the same resolution:
+ * H.264 → VP9 → AV1 → HEVC → VP8 → other.
+ * @param {string | null | undefined} codecs
+ */
+export function getCodecSortRank(codecs) {
+  const codec = getVideoCodec(codecs)
+  return codec != null && codec in CODEC_SORT_RANK ? CODEC_SORT_RANK[codec] : 5
+}
+
 /**
  * Compute the normalized resolution height matching Shaka's ResolutionSelection.
  * @param {{ width?: number | null, height?: number | null, pixelAspectRatio?: string | null }} track
  */
-function getNormalizedHeight(track) {
+export function getNormalizedHeight(track) {
   let trackHeight = track.height || 0
   let trackWidth = track.width || 0
   let hasSquarePixels = true
@@ -319,9 +337,130 @@ export function buildVideoQualityTooltip(track, formatId = null) {
   }
   const id = formatId ?? track.itag
   if (id != null && id !== '') {
-    lines.push(`Format ID: ${String(id).split(';', 1)[0]}`)
+    // SabrManifestParser formats IDs as `${itag}-${lastModified}-${xtags}`.
+    lines.push(`Format ID: ${String(id).split(/[-;]/, 1)[0]}`)
   }
   return lines.join('\n')
+}
+
+/**
+ * Determine which displayed video tracks should be visible in Simple mode:
+ * - Resolutions strictly above 1080p (e.g. 1440p, 2160p, 4320p) are always kept
+ *   expanded so high-resolution codec choices are immediately accessible.
+ * - Resolutions at 1080p and below collapse to one best track per
+ *   `(height, highFpsBucket, tags)` group, picked via `preferEfficientDecoding()`.
+ * - The currently active track always remains visible.
+ *
+ * @param {Array<{
+ *   width?: number | null,
+ *   height?: number | null,
+ *   pixelAspectRatio?: string | null,
+ *   codecs?: string | null,
+ *   frameRate?: number | null,
+ *   bandwidth?: number | null,
+ *   hdr?: string | null,
+ *   videoLayout?: string | null,
+ *   qualityLabel?: string | null,
+ *   active?: boolean
+ * }>} displayedTracks
+ * @param {shaka.extern.Variant[]} variants
+ * @param {string} [preferredCodec='auto']
+ * @param {shaka.extern.Track[]} [allVariantTracks=[]]
+ */
+export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCodec = 'auto', allVariantTracks = []) {
+  /** @type {Set<number>} */
+  const primaryIndices = new Set()
+  /** @type {Set<number>} */
+  const alwaysExpandedIndices = new Set()
+  /** @type {Map<string, number[]>} */
+  const collapsibleGroups = new Map()
+  /** @type {string[]} */
+  const simpleLabels = displayedTracks.map(() => '')
+  const frameRatesOverall = new Set(
+    displayedTracks.filter(track => track.frameRate).map(track => Math.round(track.frameRate))
+  )
+
+  displayedTracks.forEach((track, index) => {
+    const normHeight = track.height && track.width
+      ? getNormalizedHeight(track)
+      : (parseInt(track.qualityLabel, 10) || 0)
+    const roundedFps = track.frameRate ? Math.round(track.frameRate) : 0
+    const tags = getTrackModifierTags(track)
+    const highFps = roundedFps > 30 ? roundedFps : 0
+
+    let resolutionPart = normHeight ? `${normHeight}p` : (track.qualityLabel?.replace(/\s*\([^)]*\)$/, '').trim() || 'Unknown')
+    if (frameRatesOverall.size > 1 && highFps && !resolutionPart.endsWith(`${highFps}`)) {
+      resolutionPart += `${highFps}`
+    }
+    if (tags.length > 0) {
+      resolutionPart += ` ${tags.join(' ')}`
+    }
+    simpleLabels[index] = resolutionPart
+
+    if (normHeight > 1080) {
+      primaryIndices.add(index)
+      alwaysExpandedIndices.add(index)
+      return
+    }
+
+    const groupKey = `${normHeight}|${highFps}|${tags.join(' ')}`
+    if (!collapsibleGroups.has(groupKey)) {
+      collapsibleGroups.set(groupKey, [])
+    }
+    collapsibleGroups.get(groupKey).push(index)
+  })
+
+  for (const indices of collapsibleGroups.values()) {
+    if (indices.length === 1) {
+      primaryIndices.add(indices[0])
+      continue
+    }
+
+    // Map each displayed track index to matching variant track(s) for scoring.
+    const candidates = indices.map(index => {
+      const track = displayedTracks[index]
+      const matchingVariant = allVariantTracks.find(variant =>
+        variant.width === track.width &&
+        variant.height === track.height &&
+        variant.videoCodec === track.codecs &&
+        variant.frameRate === track.frameRate &&
+        (variant.videoBandwidth || variant.bandwidth) === track.bandwidth
+      )
+      return {
+        index,
+        track,
+        variant: matchingVariant ?? {
+          id: -1 - index,
+          videoCodec: track.codecs,
+          codecs: track.codecs,
+          bandwidth: track.bandwidth ?? 0
+        }
+      }
+    })
+
+    const ranked = preferEfficientDecoding(
+      candidates.map(item => item.variant),
+      variants,
+      preferredCodec
+    )
+    const chosenVariant = ranked[0]
+    const winner = candidates.find(item => item.variant === chosenVariant) ?? candidates[0]
+    primaryIndices.add(winner.index)
+  }
+
+  let hiddenCount = 0
+  displayedTracks.forEach((track, index) => {
+    if (!primaryIndices.has(index)) {
+      hiddenCount++
+    }
+  })
+
+  return {
+    primaryIndices,
+    alwaysExpandedIndices,
+    hiddenCount,
+    simpleLabels
+  }
 }
 
 /**

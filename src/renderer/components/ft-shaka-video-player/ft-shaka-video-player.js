@@ -23,12 +23,15 @@ import {
 } from '../../helpers/player/utils'
 import {
   applyPreferredCodecToLegacy,
+  buildCompactMenuPlan,
   buildVideoQualityLabels,
   buildVideoQualityTooltip,
   captureManualVideoSelection,
   findMatchingVideoVariant,
   formatVideoQuality,
+  getCodecSortRank,
   getDisplayedVideoTracks,
+  getNormalizedHeight,
   preferEfficientDecoding
 } from '../../helpers/player/videoQuality'
 import {
@@ -242,6 +245,7 @@ export default defineComponent({
     let savedDashVideoSelection = null
     /** @type {boolean | null} */
     let savedDashAbrEnabled = null
+    let showAllCodecsInMenu = false
 
     if (store.getters.getEnableSubtitlesByDefault && props.captions.length > 0) {
       restoreCaptionIndex = 0
@@ -702,7 +706,12 @@ export default defineComponent({
         return
       }
 
-      const buttons = controlsContainer.querySelectorAll('.shaka-resolutions .explicit-resolution')
+      const menu = controlsContainer.querySelector('.shaka-resolutions')
+      if (!menu) {
+        return
+      }
+
+      const buttons = menu.querySelectorAll('.explicit-resolution')
       if (buttons.length === 0) {
         return
       }
@@ -713,13 +722,50 @@ export default defineComponent({
       }
 
       const variants = player.getVariantTracks() || []
-      const labels = buildVideoQualityLabels(displayedTracks)
+      const manifest = sabrManifest ?? player.getManifest()
+      const fullLabels = buildVideoQualityLabels(displayedTracks)
+      const compactPlan = buildCompactMenuPlan(
+        displayedTracks,
+        manifest?.variants ?? [],
+        preferredVideoCodec.value,
+        variants
+      )
       const resolutionButton = controlsContainer.querySelector('.shaka-resolution-button')
       const currentSelectionEl = resolutionButton?.querySelector('.shaka-current-selection')
 
+      // Compute deterministic visual order: resolution desc, codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc.
+      const sortedIndices = displayedTracks
+        .map((track, index) => ({
+          index,
+          normHeight: track.height && track.width ? getNormalizedHeight(track) : 0,
+          codecRank: getCodecSortRank(track.codecs),
+          fps: track.frameRate || 0,
+          bandwidth: track.bandwidth || 0
+        }))
+        .sort((a, b) =>
+          (b.normHeight - a.normHeight) ||
+          (a.codecRank - b.codecRank) ||
+          (b.fps - a.fps) ||
+          (b.bandwidth - a.bandwidth)
+        )
+      const visualOrder = new Map()
+      sortedIndices.forEach((entry, order) => {
+        visualOrder.set(entry.index, order)
+      })
+
       buttons.forEach((button, index) => {
         const track = displayedTracks[index]
-        const label = labels[index]
+        const isPrimary = compactPlan.primaryIndices.has(index)
+        const isAlwaysExpanded = compactPlan.alwaysExpandedIndices.has(index)
+        const showRow = showAllCodecsInMenu || isPrimary || track.active
+
+        button.hidden = !showRow
+        button.style.order = String(visualOrder.get(index) ?? index)
+
+        const label = (showAllCodecsInMenu || isAlwaysExpanded || (track.active && !isPrimary))
+          ? fullLabels[index]
+          : compactPlan.simpleLabels[index]
+
         const span = button.querySelector('span')
         if (span && label) {
           span.textContent = label
@@ -743,6 +789,27 @@ export default defineComponent({
           button.title = tooltip
         }
       })
+
+      let toggleButton = menu.querySelector('.ft-toggle-all-codecs')
+      if (compactPlan.hiddenCount > 0) {
+        if (!toggleButton) {
+          toggleButton = document.createElement('button')
+          toggleButton.type = 'button'
+          toggleButton.className = 'ft-toggle-all-codecs'
+          toggleButton.addEventListener('click', (event) => {
+            event.stopPropagation()
+            showAllCodecsInMenu = !showAllCodecsInMenu
+            enhanceResolutionMenu()
+          })
+          menu.appendChild(toggleButton)
+        }
+        toggleButton.textContent = showAllCodecsInMenu
+          ? 'Simple view ▴'
+          : `Show all codecs (${compactPlan.hiddenCount}) ▸`
+        toggleButton.setAttribute('aria-expanded', String(showAllCodecsInMenu))
+      } else if (toggleButton) {
+        toggleButton.remove()
+      }
     }
 
     /**
