@@ -21,7 +21,16 @@ import {
   repairInvidiousManifest,
   translateSponsorBlockCategory
 } from '../../helpers/player/utils'
-import { formatVideoQuality, preferEfficientDecoding } from '../../helpers/player/videoQuality'
+import {
+  applyPreferredCodecToLegacy,
+  buildVideoQualityLabels,
+  buildVideoQualityTooltip,
+  captureManualVideoSelection,
+  findMatchingVideoVariant,
+  formatVideoQuality,
+  getDisplayedVideoTracks,
+  preferEfficientDecoding
+} from '../../helpers/player/videoQuality'
 import {
   addKeyboardShortcutToActionTitle,
   showToast,
@@ -229,6 +238,11 @@ export default defineComponent({
     /** @type {number|null} */
     let restoreCaptionIndex = null
 
+    /** @type {ReturnType<typeof captureManualVideoSelection> | null} */
+    let savedDashVideoSelection = null
+    /** @type {boolean | null} */
+    let savedDashAbrEnabled = null
+
     if (store.getters.getEnableSubtitlesByDefault && props.captions.length > 0) {
       restoreCaptionIndex = 0
     }
@@ -300,6 +314,16 @@ export default defineComponent({
       // if (value === 'auto') { return value }
 
       return parseInt(value)
+    })
+
+    /** @type {import('vue').ComputedRef<string>} */
+    const preferredVideoCodec = computed(() => {
+      return store.getters.getPreferredVideoCodec || 'auto'
+    })
+
+    watch(() => props.videoId, () => {
+      savedDashVideoSelection = null
+      savedDashAbrEnabled = null
     })
 
     /** @type {import('vue').ComputedRef<boolean>} */
@@ -665,6 +689,60 @@ export default defineComponent({
         // Prefer AV1 or H.264 when starting VR playback.
         preferredVideo: typeof props.vrProjection === 'string' ? [{ codec: 'av01' }, { codec: 'avc1' }] : []
       }
+    }
+
+    function enhanceResolutionMenu() {
+      if (!player || !ui || player.isAudioOnly() || props.format === 'legacy') {
+        return
+      }
+
+      const controls = ui.getControls()
+      const controlsContainer = controls?.getControlsContainer()
+      if (!controlsContainer) {
+        return
+      }
+
+      const buttons = controlsContainer.querySelectorAll('.shaka-resolutions .explicit-resolution')
+      if (buttons.length === 0) {
+        return
+      }
+
+      const displayedTracks = getDisplayedVideoTracks(player.getVideoTracks() || [], true)
+      if (displayedTracks.length !== buttons.length) {
+        return
+      }
+
+      const variants = player.getVariantTracks() || []
+      const labels = buildVideoQualityLabels(displayedTracks)
+      const resolutionButton = controlsContainer.querySelector('.shaka-resolution-button')
+      const currentSelectionEl = resolutionButton?.querySelector('.shaka-current-selection')
+
+      buttons.forEach((button, index) => {
+        const track = displayedTracks[index]
+        const label = labels[index]
+        const span = button.querySelector('span')
+        if (span && label) {
+          span.textContent = label
+          if (span.classList.contains('shaka-chosen-item')) {
+            if (currentSelectionEl) {
+              currentSelectionEl.textContent = label
+            }
+            resolutionButton?.setAttribute('shaka-status', label)
+          }
+        }
+
+        const matchingVariant = variants.find(variant =>
+          variant.width === track.width &&
+          variant.height === track.height &&
+          variant.videoCodec === track.codecs &&
+          variant.frameRate === track.frameRate &&
+          (variant.videoBandwidth || variant.bandwidth) === track.bandwidth
+        )
+        const tooltip = buildVideoQualityTooltip(track, matchingVariant?.originalVideoId)
+        if (tooltip) {
+          button.title = tooltip
+        }
+      })
     }
 
     /**
@@ -1520,6 +1598,10 @@ export default defineComponent({
         }
       }
 
+      if (variants.length === 0) {
+        return
+      }
+
       const isPortrait = variants[0].height > variants[0].width
 
       let matches = variants.filter(variant => {
@@ -1546,7 +1628,7 @@ export default defineComponent({
       matches = matches.filter(variant => variant.width === width && variant.height === height)
       const manifest = sabrManifest ?? player.getManifest()
       if (manifest) {
-        matches = preferEfficientDecoding(matches, manifest.variants)
+        matches = preferEfficientDecoding(matches, manifest.variants, preferredVideoCodec.value)
       }
 
       const chosenVariant = typeof audioBandwidth === 'number'
@@ -1590,6 +1672,8 @@ export default defineComponent({
           matches = legacyFormats.sort((a, b) => a.bitrate - b.bitrate)
         }
       }
+
+      matches = applyPreferredCodecToLegacy(matches, preferredVideoCodec.value)
 
       hasMultipleAudioTracks.value = false
 
@@ -2881,6 +2965,7 @@ export default defineComponent({
       }
 
       controls.addEventListener('uiupdated', addUICustomizations)
+      controls.addEventListener('resolutionselectionupdated', enhanceResolutionMenu)
       configureUI(true)
 
       document.removeEventListener('keydown', keyboardShortcutHandler)
@@ -3186,21 +3271,38 @@ export default defineComponent({
           } else if (oldFormat !== 'legacy') {
             const track = player.getVariantTracks().find(track => track.active)
 
-            if (typeof track.audioBandwidth === 'number') {
-              audioBandwidth = track.audioBandwidth
-            }
+            if (track) {
+              if (oldFormat === 'dash') {
+                savedDashVideoSelection = captureManualVideoSelection(props.videoId, track)
+                savedDashAbrEnabled = player.getConfiguration().abr.enabled
+              }
 
-            if (track.label) {
-              label = track.label
+              if (typeof track.audioBandwidth === 'number') {
+                audioBandwidth = track.audioBandwidth
+              }
+
+              if (track.label) {
+                label = track.label
+              }
             }
           }
 
-          if (oldFormat === 'audio' && newFormat === 'dash' && !useAutoQuality) {
-            if (defaultQuality.value !== 'auto') {
-              dimension = defaultQuality.value
-            } else {
-              // Use auto as we don't know what resolution to pick
-              useAutoQuality = true
+          let restoredFromSavedSelection = false
+          if (oldFormat === 'audio' && newFormat === 'dash') {
+            if (savedDashVideoSelection?.videoId === props.videoId) {
+              if (savedDashAbrEnabled === true) {
+                useAutoQuality = true
+              } else {
+                useAutoQuality = false
+                restoredFromSavedSelection = true
+              }
+            } else if (!useAutoQuality) {
+              if (defaultQuality.value !== 'auto') {
+                dimension = defaultQuality.value
+              } else {
+                // Use auto as we don't know what resolution to pick
+                useAutoQuality = true
+              }
             }
           }
 
@@ -3227,9 +3329,36 @@ export default defineComponent({
                 }
               }
             } else {
-              if (dimension) {
+              let restored = false
+              if (restoredFromSavedSelection && savedDashVideoSelection?.videoId === props.videoId) {
+                let variants = player.getVariantTracks()
+
+                if (label) {
+                  variants = variants.filter(variant => variant.label === label)
+                } else if (hasMultipleAudioTracks.value) {
+                  const filteredVariants = variants.filter(variant => variant.audioRoles.includes('main'))
+                  if (filteredVariants.length > 0) {
+                    variants = filteredVariants
+                  }
+                }
+
+                const matched = findMatchingVideoVariant(variants, savedDashVideoSelection)
+                if (matched && matched.length > 0) {
+                  const chosenVariant = typeof audioBandwidth === 'number'
+                    ? findMostSimilarAudioBandwidth(matched, audioBandwidth)
+                    : matched[0]
+                  player.selectVariantTrack(chosenVariant)
+                  restored = true
+                } else if (savedDashVideoSelection.height && savedDashVideoSelection.width) {
+                  dimension = savedDashVideoSelection.height > savedDashVideoSelection.width
+                    ? savedDashVideoSelection.width
+                    : savedDashVideoSelection.height
+                }
+              }
+
+              if (!restored && dimension) {
                 setDashQuality(dimension, audioBandwidth, label)
-              } else {
+              } else if (!restored) {
                 let variants = player.getVariantTracks()
 
                 if (label) {
@@ -3266,7 +3395,11 @@ export default defineComponent({
           if (oldFormat === 'dash') {
             const previousTrack = player.getVariantTracks().find(track => track.active)
 
-            previousQuality = previousTrack.height > previousTrack.width ? previousTrack.width : previousTrack.height
+            if (previousTrack) {
+              savedDashVideoSelection = captureManualVideoSelection(props.videoId, previousTrack)
+              savedDashAbrEnabled = player.getConfiguration().abr.enabled
+              previousQuality = previousTrack.height > previousTrack.width ? previousTrack.width : previousTrack.height
+            }
           }
 
           try {
@@ -3304,6 +3437,7 @@ export default defineComponent({
         videoResizeObserver.disconnect()
       }
 
+      ui?.getControls()?.removeEventListener('resolutionselectionupdated', enhanceResolutionMenu)
       cleanUpCustomPlayerControls()
 
       stopPowerSaveBlocker()

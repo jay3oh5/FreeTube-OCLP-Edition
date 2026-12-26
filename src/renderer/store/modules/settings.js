@@ -173,6 +173,7 @@ const state = {
   defaultPlayback: 1,
   defaultProfile: MAIN_PROFILE_ID,
   defaultQuality: '720',
+  preferredVideoCodec: 'auto',
   defaultSkipInterval: 5,
   defaultViewingMode: 'default',
   defaultVideoFormat: 'dash',

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { formatVideoQuality, getVideoCodec, preferEfficientDecoding } from '../src/renderer/helpers/player/videoQuality.js'
+import {
+  applyPreferredCodecToLegacy,
+  buildVideoQualityLabels,
+  buildVideoQualityTooltip,
+  captureManualVideoSelection,
+  findMatchingVideoVariant,
+  formatVideoQuality,
+  getDisplayedVideoTracks,
+  getVideoCodec,
+  preferEfficientDecoding
+} from '../src/renderer/helpers/player/videoQuality.js'
 
 describe('Video quality menu', () => {
   it('labels individual qualities and distinguishes AV1 from AVC at any resolution', () => {
@@ -30,22 +40,156 @@ describe('Video quality menu', () => {
     assert.equal(formatVideoQuality('', 'avc1.4d401f'), '')
     assert.equal(getVideoCodec('vp9.2'), 'VP9')
   })
+
+  it('distinguishes duplicate resolution and codec tracks by frame rate or bitrate', () => {
+    const fpsTracks = [
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000 },
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 24, bandwidth: 5200000 }
+    ]
+    assert.deepEqual(buildVideoQualityLabels(fpsTracks), [
+      '1440p30 · VP9',
+      '1440p24 · VP9'
+    ])
+
+    const mbpsTracks = [
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000 },
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 5200000 }
+    ]
+    assert.deepEqual(buildVideoQualityLabels(mbpsTracks), [
+      '1440p · VP9 (6.1 Mbps)',
+      '1440p · VP9 (5.2 Mbps)'
+    ])
+
+    const kbpsTracks = [
+      { width: 2560, height: 1440, codecs: 'avc1.640032', frameRate: 30, bandwidth: 5234000 },
+      { width: 2560, height: 1440, codecs: 'avc1.640032', frameRate: 30, bandwidth: 5200000 }
+    ]
+    assert.deepEqual(buildVideoQualityLabels(kbpsTracks), [
+      '1440p · H.264 (5234 kbps)',
+      '1440p · H.264 (5200 kbps)'
+    ])
+  })
+
+  it('keeps clean labels when tracks are already distinct and preserves HDR/60fps', () => {
+    const tracks = [
+      { width: 3840, height: 2160, codecs: 'av01.0.13M.10', frameRate: 60, hdr: 'PQ', bandwidth: 12000000 },
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000 },
+      { width: 1920, height: 1080, codecs: 'avc1.640028', frameRate: 30, bandwidth: 4200000 }
+    ]
+    assert.deepEqual(buildVideoQualityLabels(tracks), [
+      '2160p60 HDR · AV1',
+      '1440p · VP9',
+      '1080p · H.264'
+    ])
+  })
+
+  it('builds technical hover tooltips and strips SABR suffixes from format IDs', () => {
+    const tooltip = buildVideoQualityTooltip(
+      { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6100000, hdr: 'PQ' },
+      '271;1700000000'
+    )
+    assert.equal(tooltip, [
+      'Resolution: 2560 × 1440',
+      'Codec: vp09.00.50.08',
+      'Frame rate: 30 FPS',
+      'Bitrate: 6.1 Mbps (6100 kbps)',
+      'HDR: PQ',
+      'Format ID: 271'
+    ].join('\n'))
+  })
+
+  it('keeps alternate codecs in displayed track list when showVideoCodec is enabled', () => {
+    const videoTracks = [
+      { active: true, roles: [], language: 'und', label: null, height: 1440, width: 2560, bandwidth: 5000000, frameRate: 30, hdr: 'SDR', videoLayout: null, codecs: 'av01.0.12M.08' },
+      { active: false, roles: [], language: 'und', label: null, height: 1440, width: 2560, bandwidth: 5000000, frameRate: 30, hdr: 'SDR', videoLayout: null, codecs: 'vp09.00.50.08' },
+      { active: false, roles: [], language: 'und', label: null, height: 1080, width: 1920, bandwidth: 3000000, frameRate: 30, hdr: 'SDR', videoLayout: null, codecs: 'avc1.640028' }
+    ]
+    assert.equal(getDisplayedVideoTracks(videoTracks, true).length, 3)
+  })
 })
 
 describe('Default video selection', () => {
-  it('prefers efficient decoding without changing manual choices or reordering audio options', () => {
-    const tracks = [{ id: 2 }, { id: 5 }, { id: 3 }]
+  it('prioritizes smooth playback strictly over power efficiency', () => {
+    const tracks = [
+      { id: 1, videoCodec: 'av01.0.12M.08' },
+      { id: 2, videoCodec: 'vp09.00.50.08' },
+      { id: 3, videoCodec: 'avc1.640032' }
+    ]
+    const variants = [
+      { id: 1, decodingInfos: [{ smooth: false, powerEfficient: true }] },
+      { id: 2, decodingInfos: [{ smooth: true, powerEfficient: false }] },
+      { id: 3, decodingInfos: [{ smooth: false, powerEfficient: false }] }
+    ]
+    assert.deepEqual(preferEfficientDecoding(tracks, variants, 'auto'), [tracks[1]])
+  })
+
+  it('prefers smooth + power-efficient over smooth-only', () => {
+    const tracks = [
+      { id: 2, videoCodec: 'vp09.00.50.08' },
+      { id: 5, videoCodec: 'avc1.640032' },
+      { id: 3, videoCodec: 'av01.0.12M.08' }
+    ]
     const variants = [
       { id: 2, decodingInfos: [{ smooth: true, powerEfficient: false }] },
       { id: 3, decodingInfos: [{ smooth: true, powerEfficient: true }] },
       { id: 5, decodingInfos: [{ smooth: true, powerEfficient: true }] }
     ]
-    assert.deepEqual(preferEfficientDecoding(tracks, variants), [{ id: 5 }, { id: 3 }])
-    assert.deepEqual(tracks, [{ id: 2 }, { id: 5 }, { id: 3 }])
+    assert.deepEqual(preferEfficientDecoding(tracks, variants, 'auto'), [tracks[1], tracks[2]])
+    assert.deepEqual(preferEfficientDecoding(tracks, variants, 'AV01'), [tracks[2]])
+  })
+
+  it('falls back when preferred codec is unavailable at the selected resolution', () => {
+    const tracks = [
+      { id: 1, videoCodec: 'vp09.00.50.08' },
+      { id: 2, videoCodec: 'av01.0.12M.08' }
+    ]
+    const variants = [
+      { id: 1, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 2, decodingInfos: [{ smooth: true, powerEfficient: true }] }
+    ]
+    assert.deepEqual(preferEfficientDecoding(tracks, variants, 'AVC'), tracks)
+  })
+
+  it('applies preferred codec to legacy formats without removing other options', () => {
+    const formats = [
+      { height: 720, mimeType: 'video/webm; codecs="vp09.00.31.08, opus"' },
+      { height: 720, mimeType: 'video/mp4; codecs="avc1.64001f, mp4a.40.2"' }
+    ]
+    assert.deepEqual(applyPreferredCodecToLegacy(formats, 'AVC'), [formats[1]])
+    assert.deepEqual(applyPreferredCodecToLegacy(formats, 'AV01'), formats)
+    assert.deepEqual(applyPreferredCodecToLegacy(formats, 'auto'), formats)
   })
 
   it('retains the original candidates if decoding information is unavailable', () => {
     const tracks = [{ id: 0 }, { id: 1 }]
     assert.deepEqual(preferEfficientDecoding(tracks, [{ id: 0, decodingInfos: [] }, { id: 1 }]), tracks)
+  })
+})
+
+describe('Manual selection memory', () => {
+  it('restores exact format ID or closest matching resolution, codec, fps, and bitrate', () => {
+    const saved = captureManualVideoSelection('abc123', {
+      originalVideoId: '271',
+      width: 2560,
+      height: 1440,
+      videoCodec: 'vp09.00.50.08',
+      frameRate: 30,
+      videoBandwidth: 6100000
+    })
+
+    const variants = [
+      { id: 1, originalVideoId: '313', width: 3840, height: 2160, videoCodec: 'vp09.00.51.08', frameRate: 30, videoBandwidth: 12000000 },
+      { id: 2, originalVideoId: '271', width: 2560, height: 1440, videoCodec: 'vp09.00.50.08', frameRate: 30, videoBandwidth: 6100000 },
+      { id: 3, originalVideoId: '400', width: 2560, height: 1440, videoCodec: 'av01.0.12M.08', frameRate: 30, videoBandwidth: 5200000 }
+    ]
+    assert.deepEqual(findMatchingVideoVariant(variants, saved), [variants[1]])
+
+    // Fallback when format ID changes (e.g. manifest regenerated).
+    const changedIdVariants = [
+      { id: 10, originalVideoId: '999', width: 2560, height: 1440, videoCodec: 'vp09.00.50.08', frameRate: 24, videoBandwidth: 5200000 },
+      { id: 11, originalVideoId: '998', width: 2560, height: 1440, videoCodec: 'vp09.00.50.08', frameRate: 30, videoBandwidth: 6050000 }
+    ]
+    assert.deepEqual(findMatchingVideoVariant(changedIdVariants, saved), [changedIdVariants[1]])
+    assert.equal(findMatchingVideoVariant([variants[0]], saved), null)
   })
 })

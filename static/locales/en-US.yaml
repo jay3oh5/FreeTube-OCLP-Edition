@@ -485,6 +485,13 @@ Settings:
       1440p: 1440p
       4k: 4k
       8k: 8k
+    Preferred Video Codec:
+      Preferred Video Codec: Preferred Video Codec
+      Automatic: Automatic (Recommended)
+      H264: H.264
+      VP9: VP9
+      AV1: AV1
+      HEVC: HEVC
     Screenshot:
       Enable: Enable Screenshot
       Mode: Screenshot Mode
@@ -1103,6 +1110,11 @@ Tooltips:
     Default Media Format: Set the formats used when a video plays. DASH formats can
       play higher qualities. Legacy formats are limited to a max of 360p but use less
       bandwidth. Audio formats are audio only streams.
+    Preferred Video Codec: Choose a preferred video codec for default playback.
+      Quality always takes precedence — if your preferred codec is unavailable at
+      your selected resolution, FreeTube will pick another codec at that same
+      resolution. Automatic prioritizes smooth, power-efficient hardware decoding.
+      All available codecs remain selectable in the player menu.
     Scroll Playback Rate Over Video Player: While the cursor is over the video, press and
       hold the Control key (Command Key on Mac) and scroll the mouse wheel forwards or backwards to control
       the playback rate. Press and hold the Control key (Command Key on Mac) and left click the mouse

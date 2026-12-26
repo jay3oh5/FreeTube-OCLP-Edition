@@ -1,7 +1,7 @@
 import shaka from 'shaka-player'
 
 import { PlayerIcons } from '../../../../constants'
-import { formatVideoQuality } from '../../../helpers/player/videoQuality'
+import { buildVideoQualityLabels, buildVideoQualityTooltip } from '../../../helpers/player/videoQuality'
 import { MIME_TYPE_CODECS_REGEX } from '../../../helpers/utils'
 
 export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
@@ -41,23 +41,38 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
     /** @private */
     this.legacyFormats_ = sortedLegacyFormats
 
-    for (const format of sortedLegacyFormats) {
+    const trackMetadata = sortedLegacyFormats.map(format => ({
+      width: format.width ?? null,
+      height: format.height ?? null,
+      codecs: format.mimeType?.match(MIME_TYPE_CODECS_REGEX)?.[1] ?? null,
+      frameRate: format.fps ?? null,
+      bandwidth: format.bitrate ?? null,
+      qualityLabel: format.qualityLabel ?? null,
+      itag: format.itag ?? null
+    }))
+    const labels = buildVideoQualityLabels(trackMetadata)
+
+    sortedLegacyFormats.forEach((format, index) => {
       const button = document.createElement('button')
       button.role = 'menuitemradio'
       button.ariaChecked = 'false'
       button.classList.add('legacy-resolution')
+
+      const tooltip = buildVideoQualityTooltip(trackMetadata[index])
+      if (tooltip) {
+        button.title = tooltip
+      }
 
       this.eventManager.listen(button, 'click', () => {
         this.onFormatSelected_(format)
       })
 
       const span = document.createElement('span')
-      const codecs = format.mimeType?.match(MIME_TYPE_CODECS_REGEX)?.[1]
-      span.textContent = formatVideoQuality(format.qualityLabel, codecs)
+      span.textContent = labels[index]
       button.appendChild(span)
 
       this.menu.appendChild(button)
-    }
+    })
 
     // listeners
 

@@ -103,6 +103,15 @@
         @change="updateDefaultQuality"
       />
       <FtSelect
+        :placeholder="t('Settings.Player Settings.Preferred Video Codec.Preferred Video Codec')"
+        :value="preferredVideoCodec"
+        :select-names="codecNames"
+        :select-values="CODEC_VALUES"
+        :tooltip="t('Tooltips.Player Settings.Preferred Video Codec')"
+        :icon="['fas', 'film']"
+        @change="updatePreferredVideoCodec"
+      />
+      <FtSelect
         :placeholder="t('Settings.Player Settings.Video Playback Rate Interval')"
         :value="videoPlaybackRateIntervalString"
         :select-names="PLAYBACK_RATE_INTERVAL_VALUES"
@@ -507,6 +516,29 @@ const defaultQuality = computed(() => {
  */
 function updateDefaultQuality(value) {
   store.dispatch('updateDefaultQuality', value)
+}
+
+const CODEC_VALUES = ['auto', 'AVC', 'VP9', 'AV01', 'HEVC']
+
+const codecNames = computed(() => [
+  t('Settings.Player Settings.Preferred Video Codec.Automatic'),
+  t('Settings.Player Settings.Preferred Video Codec.H264'),
+  t('Settings.Player Settings.Preferred Video Codec.VP9'),
+  t('Settings.Player Settings.Preferred Video Codec.AV1'),
+  t('Settings.Player Settings.Preferred Video Codec.HEVC')
+])
+
+/** @type {import('vue').ComputedRef<'auto' | 'AVC' | 'VP9' | 'AV01' | 'HEVC'>} */
+const preferredVideoCodec = computed(() => {
+  const value = store.getters.getPreferredVideoCodec
+  return CODEC_VALUES.includes(value) ? value : 'auto'
+})
+
+/**
+ * @param {'auto' | 'AVC' | 'VP9' | 'AV01' | 'HEVC'} value
+ */
+function updatePreferredVideoCodec(value) {
+  store.dispatch('updatePreferredVideoCodec', value)
 }
 
 const PLAYBACK_RATE_INTERVAL_VALUES = ['0.1', '0.25', '0.5', '1']
