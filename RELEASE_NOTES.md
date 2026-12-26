@@ -1,6 +1,6 @@
 # FreeTube v0.26.1 (OCLP & Legacy GPU Edition)
 
-Welcome to the **FreeTube OCLP & Legacy GPU Edition** (`v0.26.1-oclp.2`).
+Welcome to the **FreeTube OCLP & Legacy GPU Edition** (`v0.26.1-oclp.3`).
 
 This release is a community fork of FreeTube specifically tailored for Mac users running macOS on older, unsupported hardware using **OpenCore Legacy Patcher (OCLP)**, as well as any legacy systems that lost GPU hardware acceleration in modern Chromium versions.
 
@@ -19,12 +19,18 @@ On older Intel Macs running modern macOS (Ventura, Sonoma, Sequoia) with OpenCor
 
 ---
 
-## 🚀 What's New in v0.26.1-oclp.2
+## 🚀 What's New in v0.26.1-oclp.3
 
-* **Codec Labels in Resolution Menu:** Every quality option now displays its video codec (e.g., `2160p · H.264`, `1440p · AV1`, `1440p · VP9`) in both the standard and legacy players, so entries at the same resolution are no longer identical unlabeled duplicates.
+* **Cleaner Resolution Menu:** All resolutions start collapsed and focus on the resolution + red `4K` / `2K` / `HD` badge. Only the currently playing resolution displays its codec, in smaller subtle gray text next to the badge.
+* **Expandable Per-Resolution Codec Drawers:** Click the arrow next to any resolution to open a darker inset drawer listing **every** codec available for that resolution — including the playing one, highlighted with a checkmark and soft red tint.
+* **Preferred Video Codec Setting:** Added under **Settings → Player Settings** (defaults to `Auto (Recommended)`), letting you prefer `H.264`, `VP9`, `AV1`, or `HEVC` without ever dropping your selected resolution.
+* **Smarter Playback Selection:** Smooth playback is strictly prioritized over power efficiency, followed by your preferred codec, while every codec stays manually selectable.
+* **Hover Tooltips & Selection Memory:** Hover any row or codec option to view Resolution, Codec, Frame rate, Bitrate, HDR, and Format ID; switching to audio-only and back remembers your exact choice for that video.
+* **Bug Fixes:** Fixed active codecs being buried inside drawers, extra tiers auto-opening, lower resolutions disappearing when collapsing/expanding, and `Auto (Recommended)` text clipping in Settings.
+
+### Retained from v0.26.1-oclp.2
+
 * **All Playable Codecs Preserved:** Prevents Shaka Player from discarding alternate video codecs (including high-resolution `avc1`/H.264 streams when YouTube offers them) before building the resolution menu.
-* **Exact Bitrate Disambiguation:** Shows kbps instead of rounded Mbps when multiple encodes share the same resolution and codec.
-* **Hardware-Efficient Defaults Kept:** Continues prioritizing smooth/power-efficient decoding when picking a default stream, while letting power users switch codecs manually.
 * **Safer VR Codec Filtering:** Keeps both AV1 and H.264 for VR videos across local DASH, SABR, and Invidious manifests, and keeps VP9 as a fallback if neither is offered.
 
 ### Retained from v0.26.1-oclp.1
@@ -96,7 +102,7 @@ This build provides hardware graphics acceleration for:
 
 ## 📦 Installation on macOS (Intel x86_64)
 
-1. Download [`freetube-0.26.1-oclp-mac-x64.dmg`](https://github.com/jay3oh5/FreeTube-OCLP-Edition/releases/download/v0.26.1-oclp.2/freetube-0.26.1-oclp-mac-x64.dmg).
+1. Download [`freetube-0.26.1-oclp-mac-x64.dmg`](https://github.com/jay3oh5/FreeTube-OCLP-Edition/releases/download/v0.26.1-oclp.3/freetube-0.26.1-oclp-mac-x64.dmg).
 2. Open the `.dmg` file and drag **FreeTube** to your **Applications** folder.
 3. **First launch:**
    * Because this is a custom community build with an ad-hoc signature, macOS Gatekeeper may prompt on first launch.

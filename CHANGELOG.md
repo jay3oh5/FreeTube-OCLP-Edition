@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.1-oclp.3] - 2026-12-26
+
+### Added
+- **Collapsible Per-Resolution Codec Drawers:** Every resolution tier starts collapsed with a clean chevron button; opening a resolution reveals all available codecs for that tier (including the currently playing codec, highlighted with a checkmark and subtle red tint) inside a recessed dark drawer with a thin red left guide bar.
+- **Preferred Video Codec Setting:** Added **Preferred Video Codec** (`Auto (Recommended)`, `H.264`, `VP9`, `AV1`, `HEVC`) under Player Settings. Defaults to `Auto (Recommended)` and never drops your chosen resolution if the preferred codec isn't available.
+- **Technical Hover Tooltips:** Hovering any resolution row or codec option shows Resolution, Codec, Frame rate, Bitrate, HDR/3D layout (when present), and clean Format ID (stripping SABR suffixes).
+- **Per-Video Selection Memory:** Remembers your manually selected resolution, codec, and auto/ABR state when switching to audio-only and back on the same video.
+- **Branch Dev Builds:** Updated `.github/workflows/release-build.yml` so non-tag workflow runs upload downloadable artifacts without overwriting published GitHub Releases.
+
+### Changed
+- **Cleaner Resolution Menu Labels:** Main rows now show only the resolution and red `4K` / `2K` / `HD` badge; only the currently playing resolution displays its codec in smaller, subtle gray text next to the badge.
+- **Smarter Codec Selection Priority:** Prioritizes smooth playback strictly over power efficiency, then your preferred video codec, then existing fallback order (strictly after matching your chosen resolution).
+- **Deterministic Codec Sorting & Duplicate Disambiguation:** Sorts codecs consistently (`H.264 → VP9 → AV1 → HEVC → VP8`) and adds frame rate or bitrate (`Mbps` / `kbps` / `bps`) only when needed to tell duplicate encodes apart.
+- **Dropdown Sizing Fix:** Widened the `Preferred Video Codec` dropdown and increased arrow padding in `FtSelect` so `Auto (Recommended)` no longer clips.
+
+### Fixed
+- **Active Codec Placement:** Always keeps the currently playing codec on the main cover row for its resolution instead of burying it behind a different default codec.
+- **Disappearing Rows on Collapse/Expand:** Preserved Shaka's native button-to-track index mapping and rebuilt drawers cleanly from the menu root so expanding or collapsing resolutions can never scramble or hide other rows.
+- **Legacy Quality Menu Sync:** Updated the legacy quality selector to match the same collapsible design and fixed index lookup after DOM reordering.
+
 ## [0.26.1-oclp.2] - 2026-12-25
 
 ### Added
