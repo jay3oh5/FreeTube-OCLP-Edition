@@ -21,40 +21,104 @@
   align-items: stretch;
   inline-size: 100%;
   flex-shrink: 0;
+  border-block-end: 1px solid rgb(255 255 255 / 5%);
 }
 
 :deep(.ft-resolution-row > .explicit-resolution),
 :deep(.ft-resolution-row > .legacy-resolution) {
   flex: 1 1 auto;
   min-inline-size: 0;
+  border-radius: 0 !important;
+}
+
+:deep(.ft-group-divider) {
+  inline-size: 1px;
+  background-color: rgb(255 255 255 / 12%);
+  margin-block: 7px;
+  flex-shrink: 0;
 }
 
 :deep(.ft-expand-group-btn) {
-  flex: 0 0 32px;
-  inline-size: 32px;
-  min-inline-size: 32px;
+  flex: 0 0 38px;
+  inline-size: 38px;
+  min-inline-size: 38px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   border: 0;
-  color: rgb(255 255 255 / 75%);
+  border-radius: 0;
+  color: rgb(255 255 255 / 72%);
   cursor: pointer;
-  font-size: 0.9em;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-:deep(.ft-expand-group-btn:hover) {
-  background-color: rgb(255 255 255 / 12%);
+:deep(.ft-expand-group-btn svg) {
+  inline-size: 15px;
+  block-size: 15px;
+  transition: transform 0.16s ease;
+}
+
+:deep(.ft-resolution-row.ft-group-open > .ft-expand-group-btn) {
+  background-color: rgb(255 255 255 / 4%);
   color: #fff;
 }
 
-:deep(.ft-resolution-child) {
-  padding-inline-start: 2.25rem !important;
-  background-color: rgb(255 255 255 / 5%);
-  font-size: 0.94em;
+:deep(.ft-resolution-row.ft-group-open > .ft-expand-group-btn svg) {
+  transform: rotate(180deg);
 }
 
+:deep(.ft-expand-group-btn:hover) {
+  background-color: rgb(255 255 255 / 11%);
+  color: #fff;
+}
+
+/* Recessed darker drawer so expanded options never look like hovered rows. */
+:deep(.ft-resolution-drawer) {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  flex-shrink: 0;
+  position: relative;
+  background-color: rgb(0 0 0 / 36%);
+  border-block-start: 1px solid rgb(255 255 255 / 6%);
+  border-block-end: 1px solid rgb(255 255 255 / 8%);
+  padding-block: 4px;
+}
+
+:deep(.ft-resolution-drawer::before) {
+  content: '';
+  position: absolute;
+  inset-inline-start: 18px;
+  inset-block: 6px;
+  inline-size: 2px;
+  border-radius: 2px;
+  background-color: rgb(255 69 58 / 55%);
+  pointer-events: none;
+}
+
+:deep(.ft-resolution-child) {
+  background: transparent !important;
+  border-radius: 0 !important;
+  padding-inline: 30px 14px !important;
+  font-size: 0.93em;
+  color: rgb(255 255 255 / 88%);
+}
+
+:deep(.ft-resolution-child:hover) {
+  background-color: rgb(255 255 255 / 9%) !important;
+  color: #fff;
+}
+
+:deep(.ft-child-codec-tag) {
+  margin-inline-start: auto;
+  font-size: 11px;
+  color: rgb(255 255 255 / 48%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:deep(.ft-resolution-drawer[hidden]),
 :deep(.ft-resolution-row[hidden]),
 :deep(.explicit-resolution[hidden]),
 :deep(.legacy-resolution[hidden]) {

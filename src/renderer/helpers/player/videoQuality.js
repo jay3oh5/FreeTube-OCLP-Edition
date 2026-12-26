@@ -344,12 +344,11 @@ export function buildVideoQualityTooltip(track, formatId = null) {
 }
 
 /**
- * Determine which displayed video tracks should be visible in Simple mode:
- * - Resolutions strictly above 1080p (e.g. 1440p, 2160p, 4320p) are always kept
- *   expanded so high-resolution codec choices are immediately accessible.
- * - Resolutions at 1080p and below collapse to one best track per
- *   `(height, highFpsBucket, tags)` group, picked via `preferEfficientDecoding()`.
- * - The currently active track always remains visible.
+ * Determine which displayed video tracks should be grouped in the Resolution menu:
+ * - Every resolution tier (including 1440p, 2160p, and 4320p) collapses to one
+ *   best primary track per `(height, highFpsBucket, tags)` group, picked via
+ *   `preferEfficientDecoding()`.
+ * - The UI auto-expands whichever resolution group is currently playing.
  *
  * @param {Array<{
  *   width?: number | null,
@@ -398,12 +397,6 @@ export function buildCompactMenuPlan(displayedTracks, variants = [], preferredCo
       resolutionPart += ` ${tags.join(' ')}`
     }
     simpleLabels[index] = resolutionPart
-
-    if (normHeight > 1080) {
-      primaryIndices.add(index)
-      alwaysExpandedIndices.add(index)
-      return
-    }
 
     const groupKey = `${normHeight}|${highFps}|${tags.join(' ')}`
     groupKeys[index] = groupKey

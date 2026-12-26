@@ -98,7 +98,7 @@ describe('Video quality menu', () => {
     ].join('\n'))
   })
 
-  it('keeps >1080p uncollapsed and collapses <=1080p to one best row per tier', () => {
+  it('collapses all resolutions (including >1080p) to one best row per tier', () => {
     const displayedTracks = [
       { width: 3840, height: 2160, codecs: 'av01.0.12M.08', frameRate: 30, bandwidth: 12000000 },
       { width: 2560, height: 1440, codecs: 'vp09.00.50.08', frameRate: 30, bandwidth: 6000000 },
@@ -118,6 +118,8 @@ describe('Video quality menu', () => {
       videoBandwidth: track.bandwidth
     }))
     const manifestVariants = [
+      { id: 2, decodingInfos: [{ smooth: true, powerEfficient: true }] },
+      { id: 3, decodingInfos: [{ smooth: true, powerEfficient: false }] },
       { id: 4, decodingInfos: [{ smooth: true, powerEfficient: false }] },
       { id: 5, decodingInfos: [{ smooth: true, powerEfficient: true }] },
       { id: 6, decodingInfos: [{ smooth: true, powerEfficient: true }] },
@@ -126,13 +128,13 @@ describe('Video quality menu', () => {
     ]
 
     const plan = buildCompactMenuPlan(displayedTracks, manifestVariants, 'AVC', allVariants)
-    assert.deepEqual([...plan.alwaysExpandedIndices], [0, 1, 2])
-    // 1080p picks smooth+efficient H.264 (index 5); 720p picks smooth H.264 over stuttering VP9 (index 7).
-    assert.deepEqual([...plan.primaryIndices].sort((a, b) => a - b), [0, 1, 2, 5, 7])
-    assert.equal(plan.hiddenCount, 3)
+    assert.deepEqual([...plan.alwaysExpandedIndices], [])
+    // 1440p picks smooth+efficient VP9 (index 1); 1080p picks smooth+efficient H.264 (index 5); 720p picks smooth H.264 (index 7).
+    assert.deepEqual([...plan.primaryIndices].sort((a, b) => a - b), [0, 1, 5, 7])
+    assert.equal(plan.hiddenCount, 4)
+    assert.deepEqual(plan.groups.get('1440|0|'), { primaryIndex: 1, childIndices: [2] })
     assert.deepEqual(plan.groups.get('1080|0|'), { primaryIndex: 5, childIndices: [3, 4] })
     assert.deepEqual(plan.groups.get('720|0|'), { primaryIndex: 7, childIndices: [6] })
-    assert.equal(plan.groupKeys[0], '')
     assert.equal(plan.simpleLabels[5], '1080p')
     assert.equal(plan.simpleLabels[7], '720p')
   })

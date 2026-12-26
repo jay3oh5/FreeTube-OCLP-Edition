@@ -247,6 +247,8 @@ export default defineComponent({
     let savedDashAbrEnabled = null
     /** @type {Set<string>} */
     const expandedQualityGroups = new Set()
+    /** @type {string | null} */
+    let lastAutoExpandedGroupKey = null
 
     if (store.getters.getEnableSubtitlesByDefault && props.captions.length > 0) {
       restoreCaptionIndex = 0
@@ -330,6 +332,7 @@ export default defineComponent({
       savedDashVideoSelection = null
       savedDashAbrEnabled = null
       expandedQualityGroups.clear()
+      lastAutoExpandedGroupKey = null
     })
 
     /** @type {import('vue').ComputedRef<boolean>} */
@@ -737,7 +740,7 @@ export default defineComponent({
 
       // Compute deterministic visual order:
       // 1. Resolution height desc
-      // 2. For <=1080p groups: primary (recommended/preferred) row directly above its alternate codecs
+      // 2. Within each collapsible group: primary (recommended/preferred) row directly above its alternate codecs
       // 3. Codec (H.264 -> VP9 -> AV1 -> HEVC -> VP8), fps desc, bitrate desc
       const sortedIndices = displayedTracks
         .map((track, index) => ({
@@ -750,7 +753,7 @@ export default defineComponent({
         }))
         .sort((a, b) =>
           (b.normHeight - a.normHeight) ||
-          (a.normHeight <= 1080 ? (a.isPrimary - b.isPrimary) : 0) ||
+          (a.isPrimary - b.isPrimary) ||
           (a.codecRank - b.codecRank) ||
           (b.fps - a.fps) ||
           (b.bandwidth - a.bandwidth)
@@ -760,18 +763,40 @@ export default defineComponent({
         visualOrder.set(entry.index, order)
       })
 
-      // Auto-expand a group if the currently active track is one of its secondary codecs
-      // so the checkmark is always visible.
-      displayedTracks.forEach((track, index) => {
-        const groupKey = compactPlan.groupKeys[index]
-        if (track.active && groupKey && !compactPlan.primaryIndices.has(index)) {
-          expandedQualityGroups.add(groupKey)
+      // Auto-expand whichever resolution group is currently playing whenever it changes,
+      // while still letting the user collapse it manually via the chevron.
+      const activeIndex = displayedTracks.findIndex(track => track.active)
+      if (activeIndex >= 0) {
+        const activeGroupKey = compactPlan.groupKeys[activeIndex]
+        const activeGroup = activeGroupKey ? compactPlan.groups.get(activeGroupKey) : null
+        const token = `${props.videoId}|${activeGroupKey}`
+        if (activeGroup && activeGroup.childIndices.length > 0 && lastAutoExpandedGroupKey !== token) {
+          expandedQualityGroups.add(activeGroupKey)
+          lastAutoExpandedGroupKey = token
         }
-      })
+      }
 
-      // Remove stale wrappers/buttons from any prior enhancement pass on the same menu DOM.
+      // Remove stale toggles/drawers from any prior enhancement pass on the same menu DOM.
       menu.querySelectorAll('.ft-toggle-all-codecs').forEach(el => el.remove())
       menu.querySelectorAll('.ft-expand-group-btn').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-group-divider').forEach(el => el.remove())
+      menu.querySelectorAll('.ft-child-codec-tag').forEach(el => el.remove())
+
+      const chevronSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+
+      // Keep Shaka buttons intact inside their own nested drawer per group so clicks stay native.
+      /** @type {Map<string, HTMLDivElement>} */
+      const childDrawers = new Map()
+      for (const [groupKey, group] of compactPlan.groups.entries()) {
+        if (group.childIndices.length === 0) {
+          continue
+        }
+        const drawer = document.createElement('div')
+        drawer.className = 'ft-resolution-drawer'
+        drawer.dataset.groupKey = groupKey
+        drawer.hidden = !expandedQualityGroups.has(groupKey)
+        childDrawers.set(groupKey, drawer)
+      }
 
       buttons.forEach((button, index) => {
         const track = displayedTracks[index]
@@ -820,9 +845,15 @@ export default defineComponent({
             button.parentNode.insertBefore(row, button)
             row.appendChild(button)
           }
+          row.classList.toggle('ft-group-open', isGroupExpanded)
           row.style.order = order
           row.hidden = false
           button.hidden = false
+
+          const divider = document.createElement('span')
+          divider.className = 'ft-group-divider'
+          divider.setAttribute('aria-hidden', 'true')
+          row.appendChild(divider)
 
           const expandBtn = document.createElement('button')
           expandBtn.type = 'button'
@@ -830,7 +861,7 @@ export default defineComponent({
           expandBtn.setAttribute('aria-expanded', String(isGroupExpanded))
           expandBtn.setAttribute('aria-label', isGroupExpanded ? 'Hide other codecs' : 'Show other codecs')
           expandBtn.title = isGroupExpanded ? 'Hide other codecs' : `Show ${group.childIndices.length} more codec option${group.childIndices.length === 1 ? '' : 's'}`
-          expandBtn.textContent = isGroupExpanded ? '▴' : '▾'
+          expandBtn.innerHTML = chevronSvg
           expandBtn.addEventListener('click', (event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -842,9 +873,39 @@ export default defineComponent({
             enhanceResolutionMenu()
           })
           row.appendChild(expandBtn)
+
+          const drawer = childDrawers.get(groupKey)
+          if (drawer) {
+            drawer.style.order = String((visualOrder.get(index) ?? index) + 1)
+            row.parentNode.insertBefore(drawer, row.nextSibling)
+          }
+        } else if (isChild) {
+          const codecShort = track.codecs?.split('.', 1)[0]?.toLowerCase()
+          if (codecShort) {
+            const tag = document.createElement('span')
+            tag.className = 'ft-child-codec-tag'
+            tag.textContent = codecShort
+            button.appendChild(tag)
+          }
+          const drawer = childDrawers.get(groupKey)
+          if (drawer) {
+            button.hidden = false
+            button.style.order = order
+            drawer.appendChild(button)
+          } else {
+            button.style.order = order
+            button.hidden = !isGroupExpanded
+          }
         } else {
           button.style.order = order
-          button.hidden = isChild && !isGroupExpanded
+          button.hidden = false
+        }
+      })
+
+      // Clean up any empty drawers from previous passes.
+      menu.querySelectorAll('.ft-resolution-drawer').forEach(drawer => {
+        if (drawer.childElementCount === 0) {
+          drawer.remove()
         }
       })
     }

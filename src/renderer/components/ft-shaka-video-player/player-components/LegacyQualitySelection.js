@@ -79,7 +79,7 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       }))
       .sort((a, b) =>
         (b.normHeight - a.normHeight) ||
-        (a.normHeight <= 1080 ? (a.isPrimary - b.isPrimary) : 0) ||
+        (a.isPrimary - b.isPrimary) ||
         (a.codecRank - b.codecRank) ||
         (b.fps - a.fps) ||
         (b.bandwidth - a.bandwidth)
@@ -88,6 +88,19 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
     sortedOrder.forEach((entry, order) => {
       visualOrder.set(entry.index, order)
     })
+
+    const chevronSvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+    /** @type {Map<string, HTMLDivElement>} */
+    const childDrawers = new Map()
+    for (const [groupKey, group] of compactPlan.groups.entries()) {
+      if (group.childIndices.length === 0) {
+        continue
+      }
+      const drawer = document.createElement('div')
+      drawer.className = 'ft-resolution-drawer'
+      drawer.dataset.groupKey = groupKey
+      childDrawers.set(groupKey, drawer)
+    }
 
     sortedLegacyFormats.forEach((format, index) => {
       const groupKey = compactPlan.groupKeys[index]
@@ -119,13 +132,20 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
       if (isCollapsiblePrimary) {
         const row = document.createElement('div')
         row.className = 'ft-resolution-row'
+        row.dataset.groupKey = groupKey
         row.style.order = order
         row.appendChild(button)
+
+        const divider = document.createElement('span')
+        divider.className = 'ft-group-divider'
+        divider.setAttribute('aria-hidden', 'true')
+        row.appendChild(divider)
 
         const expandBtn = document.createElement('button')
         expandBtn.type = 'button'
         expandBtn.className = 'ft-expand-group-btn'
         expandBtn.dataset.groupKey = groupKey
+        expandBtn.innerHTML = chevronSvg
         this.eventManager.listen(expandBtn, 'click', (event) => {
           event.preventDefault()
           event.stopPropagation()
@@ -138,6 +158,27 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
         })
         row.appendChild(expandBtn)
         this.menu.appendChild(row)
+
+        const drawer = childDrawers.get(groupKey)
+        if (drawer) {
+          drawer.style.order = String((visualOrder.get(index) ?? index) + 1)
+          this.menu.appendChild(drawer)
+        }
+      } else if (isChild) {
+        const codecShort = trackMetadata[index].codecs?.split('.', 1)[0]?.toLowerCase()
+        if (codecShort) {
+          const tag = document.createElement('span')
+          tag.className = 'ft-child-codec-tag'
+          tag.textContent = codecShort
+          button.appendChild(tag)
+        }
+        button.style.order = order
+        const drawer = childDrawers.get(groupKey)
+        if (drawer) {
+          drawer.appendChild(button)
+        } else {
+          this.menu.appendChild(button)
+        }
       } else {
         button.style.order = order
         this.menu.appendChild(button)
@@ -160,30 +201,31 @@ export class LegacyQualitySelection extends shaka.ui.SettingsMenu {
 
   /** @private */
   applyCompactView_() {
-    const buttons = this.menu.querySelectorAll('.legacy-resolution')
-    buttons.forEach((button, index) => {
-      const groupKey = this.compactPlan_.groupKeys[index]
-      const group = groupKey ? this.compactPlan_.groups.get(groupKey) : null
-      const isPrimary = this.compactPlan_.primaryIndices.has(index)
-      const isActive = this.legacyFormats_[index] === this.activeLegacyFormat_
-      if (isActive && groupKey && !isPrimary) {
-        this.expandedGroups_.add(groupKey)
+    const activeIndex = this.legacyFormats_.indexOf(this.activeLegacyFormat_)
+    if (activeIndex >= 0) {
+      const activeKey = this.compactPlan_.groupKeys[activeIndex]
+      const activeGroup = activeKey ? this.compactPlan_.groups.get(activeKey) : null
+      const token = activeKey || ''
+      if (activeGroup && activeGroup.childIndices.length > 0 && this.lastAutoExpandedGroupKey_ !== token) {
+        this.expandedGroups_.add(activeKey)
+        this.lastAutoExpandedGroupKey_ = token
       }
-      const isExpanded = Boolean(groupKey && this.expandedGroups_.has(groupKey))
-      const isChild = Boolean(group && !isPrimary)
+    }
 
-      button.hidden = isChild && !isExpanded
-      const span = button.querySelector('span')
-      if (span) {
-        span.textContent = this.fullLabels_[index]
-      }
+    this.menu.querySelectorAll('.ft-resolution-row').forEach(row => {
+      const groupKey = row.dataset.groupKey
+      row.classList.toggle('ft-group-open', this.expandedGroups_.has(groupKey))
+    })
+
+    this.menu.querySelectorAll('.ft-resolution-drawer').forEach(drawer => {
+      const groupKey = drawer.dataset.groupKey
+      drawer.hidden = !this.expandedGroups_.has(groupKey)
     })
 
     this.menu.querySelectorAll('.ft-expand-group-btn').forEach(expandBtn => {
       const groupKey = expandBtn.dataset.groupKey
       const group = this.compactPlan_.groups.get(groupKey)
       const isExpanded = this.expandedGroups_.has(groupKey)
-      expandBtn.textContent = isExpanded ? '▴' : '▾'
       expandBtn.setAttribute('aria-expanded', String(isExpanded))
       expandBtn.setAttribute('aria-label', isExpanded ? 'Hide other codecs' : 'Show other codecs')
       const count = group?.childIndices.length ?? 0
